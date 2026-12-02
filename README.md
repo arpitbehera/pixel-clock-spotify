@@ -4,11 +4,11 @@ A lightweight Windows 10/11 **ambient desktop applet** showing a retro pixel-ter
 
 ## Preview
 
-![Terminal Clock Spotify applet showing a pixel clock reading 15:06 and the now-playing track "Metric Rules" by Spinall](docs/screenshots/applet-preview.png)
+![Terminal Clock Spotify at 18:21 with José Feliciano’s “Blame it on the Sun” paused on zig~zag at 0:24 of 4:30](docs/screenshots/applet-paused.png)
 
 ## Features
 
-- **Pixel-terminal clock** updated once per second using a bundled retro bitmap font.
+- **Pixel-terminal clock** updated once per second in Dico, the pixel typeface used by zig~zag. Long titles, artists and albums scroll at 24 device-independent pixels per second with a two-second hold at each end. Text that fits stays still.
 - **Now playing** shows the title, artist or channel, album, artwork and playback progress from desktop Spotify and supported browser players. Chrome and Firefox support Spotify Web Player, YouTube, YouTube Music, SoundCloud and zig~zag through the optional Pixel Clock Media extension.
 - **Pixel-art album art** rendered as a sharp, cached `32x32` thumbnail with nearest-neighbor scaling.
 - **Ambient by design** — no taskbar button, no Alt-Tab, never takes focus on launch.
@@ -21,13 +21,23 @@ The original Spotify-only applet measured about 0.4% CPU idle, below 1% active, 
 
 ## Install
 
-Use a .NET SDK that can build .NET 8 and the matching .NET 8 Desktop Runtime. If you are updating a running copy, choose **Exit** from its context menu first. In PowerShell, run the installer from this checkout to install the applet and its startup shortcut.
+Open a regular Windows PowerShell window in this checkout. Run `dotnet --list-sdks` and `dotnet --list-runtimes` to check for an SDK that can build .NET 8 and the `Microsoft.WindowsDesktop.App 8.0.x` runtime. If the applet is running, right-click it and choose **Exit**. Install it for your Windows account and launch it from the new sign-in shortcut.
 
 ```powershell
 .\scripts\install.ps1
+$startup = [Environment]::GetFolderPath('Startup')
+Start-Process (Join-Path $startup 'TerminalClockSpotify.lnk')
 ```
 
-For browser playback, add `-BrowserMedia` to the install command. To add browser support to an existing installation of this version, run the following command.
+The same shortcut starts the clock at future sign-ins. From a WSL checkout on a Windows drive, the equivalent install command is shown below.
+
+```bash
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w scripts/install.ps1)"
+```
+
+If the shell runs as administrator, press **Win+R**, enter `shell:startup`, and open **TerminalClockSpotify** there. File Explorer launches the applet with the same privileges as your browsers.
+
+For a fresh install with browser playback, run `.\scripts\install.ps1 -BrowserMedia` and launch the shortcut as above. To add browser support to an existing installation of this version, run the following command.
 
 ```powershell
 .\scripts\install-browser-media.ps1
@@ -35,7 +45,7 @@ For browser playback, add `-BrowserMedia` to the install command. To add browser
 
 1. **Chrome 111 or later** — Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `%LOCALAPPDATA%\TerminalClockSpotify\browser\chrome`.
 2. **Firefox 140 or later** — Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and select `%LOCALAPPDATA%\TerminalClockSpotify\browser\firefox\manifest.json`. Repeat after restarting Firefox. Persistent installation in standard Firefox requires a Mozilla-signed extension. This local checkout supplies the unsigned source. [Firefox temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)
-3. Reload supported tabs that were open during installation. Start the installed applet from `%LOCALAPPDATA%\TerminalClockSpotify\app\TerminalClockSpotify.exe` or use its startup shortcut. Enable the extension and grant it access to the supported sites in each profile that plays media. For the zig~zag app launched by `chrome_proxy.exe`, use its owning Chrome profile and reopen the app.
+3. On updates, reload **Pixel Clock Media** from each browser’s extension manager. Enable it and grant access to the supported sites in each profile that plays media, then reload open player tabs. Start playback and check that the clock shows the site and track. For the zig~zag app launched by `chrome_proxy.exe`, use its owning Chrome profile and reopen the app.
 
 On x64 Windows, the installer uses Native AOT for a smaller relay when Visual Studio 2022 or later has the C++ build tools. It uses the framework-dependent relay when those tools are absent or native publishing fails. Both builds support the same extensions.
 
@@ -47,18 +57,18 @@ User config is created at `%APPDATA%\TerminalClockSpotify\appsettings.json`. Run
 
 Launch the applet and browsers normally under the same Windows account. The per-user pipe requires the same elevation level on both ends. [Windows pipe options](https://learn.microsoft.com/dotnet/api/System.IO.Pipes.PipeOptions)
 
-If the clock stays idle during browser playback, check that the extension is enabled for that site in the profile playing the media, then reload the tab. The extension console reports native messaging errors. Open its service worker from `chrome://extensions` or choose **Inspect** in Firefox’s `about:debugging`. Rerunning the browser install script refreshes the host files and registration.
+If the clock stays idle during browser playback, exit the applet, open its sign-in shortcut from **Win+R** → `shell:startup`, and check that the extension is enabled for that site in the profile playing the media. Reload the player tab. The extension console reports native messaging errors. Open its service worker from `chrome://extensions` or choose **Inspect** in Firefox’s `about:debugging`. Rerunning the browser install script refreshes the host files and registration.
 
 ## Playback selection
 
-When more than one source plays, the order is **Spotify → YouTube → YouTube Music → SoundCloud → zig~zag**. Within a platform, the last session to start or resume wins. Switching browser focus leaves the selection alone. When all sources pause or close, the applet returns to the clock and idle placeholder.
+When more than one source plays, the order is **Spotify → YouTube → YouTube Music → SoundCloud → zig~zag**. Within a platform, the last session to start or resume wins. Switching browser focus leaves the selection alone. When the displayed player pauses and nothing else is playing, the applet keeps its title, artwork and elapsed time under **PAUSED ON**. The wall clock continues ticking. Closing that player clears the display if no other source is playing.
 
 ## Controls
 
 When **click-through mode is off**:
 
-- **Short click on album art** — pause the displayed session. If the applet goes idle, click again to resume the session you paused here.
-- **Explore Random** and **Next** appear while zig~zag is playing and selected. Each triggers the corresponding control in that zig~zag document. A dimmed button means the site currently lacks that action, as on the guest home page.
+- **Short click on album art** — pause the displayed session or resume it from the paused display. This also works after pausing in the player itself.
+- **Explore Random** and **Next** appear for the selected zig~zag session. They are enabled during playback when the site offers the action. Each triggers the corresponding control in that zig~zag document. A dimmed button means the site currently lacks that action, as on the guest home page.
 - **Drag from album art** — move the applet; it snaps to the top-left or top-right corner of a display (a *dock position*).
 - **Right-click** — menu for always-on-top, open config, reload, and exit.
 

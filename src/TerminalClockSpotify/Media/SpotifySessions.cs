@@ -19,14 +19,15 @@ internal sealed class SpotifySessions(Action changed) : IDisposable
     private long _lastVersion = -1;
     private long _checkedAt;
     private IReadOnlyList<string>? _lastTokens;
+    private MediaTarget? _lastDisplayed;
     private (Player Player, MediaCandidate Candidate)? _cached;
 
-    public async Task<(Player Player, MediaCandidate Candidate)?> BestPlayingAsync(IReadOnlyList<string> tokens, CancellationToken token)
+    public async Task<(Player Player, MediaCandidate Candidate)?> BestForDisplayAsync(IReadOnlyList<string> tokens, MediaTarget? displayed, CancellationToken token)
     {
         if (_disposed || Environment.TickCount64 < _nextAttempt) return null;
         var version = Interlocked.Read(ref _version);
         var now = Environment.TickCount64;
-        if (version == _lastVersion && now - _checkedAt < 1000 && ReferenceEquals(tokens, _lastTokens)) return _cached;
+        if (version == _lastVersion && now - _checkedAt < 1000 && ReferenceEquals(tokens, _lastTokens) && displayed == _lastDisplayed) return _cached;
         try
         {
             if (_manager is null)
@@ -56,7 +57,7 @@ internal sealed class SpotifySessions(Action changed) : IDisposable
                     if (!_players.TryGetValue(session, out var player))
                         _players.Add(session, player = new Player(session, Invalidate, initialInventory));
                     var candidate = player.Observe();
-                    if (ReferenceEquals(MediaSessionSelector.Prefer(winner, candidate), candidate))
+                    if (ReferenceEquals(MediaSessionSelector.Prefer(winner, candidate, displayed), candidate))
                     {
                         best = player;
                         winner = candidate;
@@ -66,6 +67,7 @@ internal sealed class SpotifySessions(Action changed) : IDisposable
             }
             _lastVersion = version;
             _lastTokens = tokens;
+            _lastDisplayed = displayed;
             _checkedAt = now;
             _cached = best is null || winner is null ? null : (best, winner);
             return _cached;
@@ -126,8 +128,11 @@ internal sealed class SpotifySessions(Action changed) : IDisposable
         private long _activated;
         private long _revision = 1;
         private long _readRevision;
-        private string _title = "", _artist = "", _album = "";
+        private string _title = "UNKNOWN TRACK", _artist = "", _album = "";
         private byte[]? _artwork;
+        private GlobalSystemMediaTransportControlsSessionTimelineProperties? _lastPlayingTimeline;
+        private double _lastPlayingRate = 1;
+        private long _pausedAt;
 
         public Player(Session session, Action changed, bool initialInventory)
         {
@@ -158,6 +163,8 @@ internal sealed class SpotifySessions(Action changed) : IDisposable
                     var initial = _initialInventory && _playback == MediaPlaybackKind.Unknown ? ReadTimeline()?.LastUpdatedTime : null;
                     _activated = Math.Clamp(initial?.ToUnixTimeMilliseconds() ?? now, 0, now);
                 }
+                if (playback == MediaPlaybackKind.Paused && _playback != playback)
+                    Interlocked.Exchange(ref _pausedAt, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 _playback = playback;
                 return new(Target, playback, _activated);
             }
@@ -168,30 +175,57 @@ internal sealed class SpotifySessions(Action changed) : IDisposable
             try
             {
                 var revision = Interlocked.Read(ref _revision);
-                if (_readRevision != revision)
+                // Keep the track displayed at pause even if the publisher drops its media properties.
+                if (_readRevision != revision && Observe().Playback == MediaPlaybackKind.Playing)
                 {
                     GlobalSystemMediaTransportControlsSessionMediaProperties? properties = null;
                     try { properties = await ReadAsync(_session.TryGetMediaPropertiesAsync(), token); }
                     catch (Exception e) when (Unavailable(e)) { /* Playback can outlive optional metadata. */ }
                     token.ThrowIfCancellationRequested();
-                    _title = string.IsNullOrWhiteSpace(properties?.Title) ? "UNKNOWN TRACK" : properties.Title;
-                    _artist = properties?.Artist ?? "";
-                    _album = properties?.AlbumTitle ?? "";
-                    _artwork = await ReadThumbnailAsync(properties?.Thumbnail, token);
-                    if (properties != null) _readRevision = revision;
+                    if (properties != null)
+                    {
+                        var artwork = await ReadThumbnailAsync(properties.Thumbnail, token);
+                        token.ThrowIfCancellationRequested();
+                        if (Observe().Playback == MediaPlaybackKind.Playing)
+                        {
+                            _title = string.IsNullOrWhiteSpace(properties.Title) ? "UNKNOWN TRACK" : properties.Title;
+                            _artist = properties.Artist ?? "";
+                            _album = properties.AlbumTitle ?? "";
+                            _artwork = artwork;
+                            _readRevision = revision;
+                        }
+                    }
                 }
 
                 token.ThrowIfCancellationRequested();
                 var candidate = Observe();
-                if (candidate.Playback != MediaPlaybackKind.Playing) return null;
+                if (candidate.Playback is not (MediaPlaybackKind.Playing or MediaPlaybackKind.Paused)) return null;
                 var timeline = ReadTimeline();
-                var duration = timeline?.EndTime ?? TimeSpan.Zero;
-                if (duration == TimeSpan.MaxValue) duration = TimeSpan.Zero;
                 var info = _session.GetPlaybackInfo();
                 var rate = info?.PlaybackRate is >= 0 and <= 16 ? info.PlaybackRate.Value : 1;
+                var sampleKind = candidate.Playback;
+                var observedAt = DateTimeOffset.UtcNow;
+                if (sampleKind == MediaPlaybackKind.Playing)
+                {
+                    _lastPlayingTimeline = timeline;
+                    _lastPlayingRate = rate;
+                }
+                else if (_lastPlayingTimeline is { } previous && (timeline == null ||
+                    (timeline.Position == TimeSpan.Zero && timeline.EndTime <= TimeSpan.Zero) ||
+                    (timeline.LastUpdatedTime == previous.LastUpdatedTime && timeline.Position == previous.Position)))
+                {
+                    // Some publishers send only a playback status event. Project the old playing
+                    // timeline once to the pause, then use that fixed instant for subsequent polls.
+                    timeline = previous;
+                    rate = _lastPlayingRate;
+                    sampleKind = MediaPlaybackKind.Playing;
+                    observedAt = DateTimeOffset.FromUnixTimeMilliseconds(Interlocked.Read(ref _pausedAt));
+                }
+                var duration = timeline?.EndTime ?? TimeSpan.Zero;
+                if (duration == TimeSpan.MaxValue) duration = TimeSpan.Zero;
                 var position = timeline == null ? TimeSpan.Zero : TimelinePositionNormalizer.Normalize(
-                    timeline.Position, duration, candidate.Playback, timeline.LastUpdatedTime, DateTimeOffset.UtcNow, rate);
-                return new("NOW PLAYING ON SPOTIFY", _title, _artist, _album, position, duration,
+                    timeline.Position, duration, sampleKind, timeline.LastUpdatedTime, observedAt, rate);
+                return new(NowPlayingState.SourceHeader(MediaPlatform.Spotify, candidate.Playback), _title, _artist, _album, position, duration,
                     candidate.Playback, _artwork, Target, rate);
             }
             catch (Exception e) when (Unavailable(e)) { return null; }

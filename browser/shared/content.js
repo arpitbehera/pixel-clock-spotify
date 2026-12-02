@@ -5,16 +5,18 @@
   let bridge = {};
   let port = null;
   let retry = null;
+  let settling = null;
   let delay = 500;
   let nativeRetryAt = 0;
   let reconnectDelay = 0;
-  let resumeRequested = false;
   let suspended = false;
   let scheduled = false;
   let observedRoot = null;
 
   function disconnect() {
     clearTimeout(retry);
+    clearTimeout(settling);
+    settling = null;
     retry = null;
     const old = port;
     port = null;
@@ -40,7 +42,7 @@
   }
 
   function openPort() {
-    if (port || retry !== null || suspended || !last || (!last.playing && !resumeRequested)) return;
+    if (port || retry !== null || suspended || !last) return;
     try {
       port = runtime.connect({ name: 'pixel-clock:' + id });
     } catch {
@@ -58,18 +60,17 @@
       }
       if (command?.type !== 'command' || command.id !== id) return;
       const current = PixelClockPlayer.read(bridge, Date.now());
-      if (!current) return;
+      if (!current || current.pending) return;
       if (command.action === 'toggle' && typeof command.expectedPlaying === 'boolean' &&
           command.expectedPlaying !== current.playing) return;
       if (command.action !== 'toggle' && !current.playing) return;
-      if (command.action === 'toggle') resumeRequested = current.playing;
       PixelClockPlayer.control(command.action, current.playing);
     });
     connection.onDisconnect.addListener(() => {
       void runtime.lastError;
       if (port !== connection) return;
       port = null;
-      // An externally paused document will reconnect on its next play event.
+      // Playing tabs retry on a timer. Paused tabs can reconnect on their next player event.
       retryPort();
     });
     sendState();
@@ -131,9 +132,22 @@
     const now = Date.now();
     const state = PixelClockPlayer.read(bridge, now);
     watchControls(state?.playing === true);
+    if (state?.pending) {
+      // A pause often arrives just after a buffering/empty signal. Give the
+      // player a moment to settle before removing it from the desktop.
+      if (last && (port || retry !== null) && settling === null) {
+        settling = setTimeout(() => {
+          settling = null;
+          if (PixelClockPlayer.read(bridge, Date.now())?.pending) disconnect();
+          else schedule();
+        }, 750);
+      }
+      return;
+    }
+    clearTimeout(settling);
+    settling = null;
     if (!state || (!state.playing && !last)) {
       last = null;
-      resumeRequested = false;
       disconnect();
       return;
     }
@@ -141,7 +155,6 @@
       const startsPlaying = state.playing && !last?.playing;
       const activatedAt = startsPlaying ? now : last.activatedAt;
       if (startsPlaying) {
-        resumeRequested = false;
         nativeRetryAt = 0;
         reconnectDelay = 0;
         clearTimeout(retry);
@@ -173,12 +186,15 @@
     document.addEventListener(type, schedule, true);
   }
 
-  function suspend() {
+  function suspend(event) {
     suspended = true;
+    if (event.type === 'pagehide') {
+      if (!last?.playing) last = null;
+      disconnect();
+    }
     observedRoot = null;
     waitingForRoot = false;
     observer.disconnect();
-    disconnect();
   }
 
   function resume() {

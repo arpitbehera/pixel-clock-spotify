@@ -20,7 +20,6 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private double _rate = 1;
     private bool _showZigZagControls;
     private bool _canExplore, _canNext;
-    private MediaTarget? _resumeTarget;
     private byte[]? _lastThumbnail;
     private double _progressTrackWidth;
     private string _clockText = ClockFormatter.Format(DateTimeOffset.Now);
@@ -85,16 +84,16 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         var state = await _mediaSessionService.GetNowPlayingAsync(_spotifyTokens, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        DisplayedTarget = state.PlaybackKind == MediaPlaybackKind.Playing ? state.Target : null;
-        if (DisplayedTarget != null && _resumeTarget != DisplayedTarget) _resumeTarget = null;
+        var active = state.PlaybackKind is MediaPlaybackKind.Playing or MediaPlaybackKind.Paused;
+        DisplayedTarget = active ? state.Target : null;
         Set(ref _showZigZagControls, DisplayedTarget?.Platform == MediaPlatform.ZigZag, nameof(ShowZigZagControls));
-        Set(ref _canExplore, ShowZigZagControls && state.CanRandom, nameof(CanExplore));
-        Set(ref _canNext, ShowZigZagControls && state.CanNext, nameof(CanNext));
+        Set(ref _canExplore, ShowZigZagControls && state.PlaybackKind == MediaPlaybackKind.Playing && state.CanRandom, nameof(CanExplore));
+        Set(ref _canNext, ShowZigZagControls && state.PlaybackKind == MediaPlaybackKind.Playing && state.CanNext, nameof(CanNext));
         Set(ref _header, state.Header, nameof(Header));
         Set(ref _title, state.Title, nameof(Title));
         Set(ref _artist, state.Artist, nameof(Artist));
         Set(ref _album, state.Album, nameof(Album));
-        Set(ref _durationText, state.PlaybackKind == MediaPlaybackKind.Playing && state.Duration <= TimeSpan.Zero
+        Set(ref _durationText, active && state.Duration <= TimeSpan.Zero
             ? "--:--" : ProgressFormatter.Format(state.Duration), nameof(DurationText));
         Set(ref _isIdle, state.PlaybackKind is MediaPlaybackKind.Stopped or MediaPlaybackKind.Unknown, nameof(IsIdle));
         if (!ReferenceEquals(_lastThumbnail, state.ThumbnailBytes))
@@ -116,23 +115,15 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public Task<bool> TogglePlayPauseAsync(CancellationToken cancellationToken) =>
         ControlAsync(MediaAction.Toggle, cancellationToken);
 
-    public async Task<bool> ControlAsync(MediaAction action, CancellationToken cancellationToken)
+    public Task<bool> ControlAsync(MediaAction action, CancellationToken cancellationToken)
     {
         var target = DisplayedTarget;
-        if (action == MediaAction.Toggle && target == null)
-        {
-            target = _resumeTarget;
-            action = MediaAction.Resume;
-        }
         if (target == null || (action == MediaAction.Random && !CanExplore) || (action == MediaAction.Next && !CanNext))
-            return false;
+            return Task.FromResult(false);
 
-        // Keep a resume route only for a pause explicitly requested from this applet.
-        // An intervening selection clears it, even if the command is still in flight.
-        if (action == MediaAction.Toggle) _resumeTarget = target;
-        var sent = await _mediaSessionService.ControlAsync(target, action, cancellationToken);
-        if ((!sent || action == MediaAction.Resume) && _resumeTarget == target) _resumeTarget = null;
-        return sent;
+        if (action == MediaAction.Toggle && _playbackKind == MediaPlaybackKind.Paused)
+            action = MediaAction.Resume;
+        return _mediaSessionService.ControlAsync(target, action, cancellationToken);
     }
 
     public void RefreshProgress()
@@ -144,7 +135,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (_duration > TimeSpan.Zero)
             position = TimeSpan.FromTicks(Math.Clamp(position.Ticks, 0, _duration.Ticks));
 
-        var unknownPosition = _playbackKind == MediaPlaybackKind.Playing && _duration <= TimeSpan.Zero && _reportedPosition <= TimeSpan.Zero;
+        var unknownPosition = _playbackKind is (MediaPlaybackKind.Playing or MediaPlaybackKind.Paused) && _duration <= TimeSpan.Zero && _reportedPosition <= TimeSpan.Zero;
         Set(ref _elapsedText, unknownPosition ? "--:--" : ProgressFormatter.Format(position), nameof(ElapsedText));
         Set(ref _progressRatio, ProgressFormatter.Ratio(position, _duration), nameof(ProgressRatio));
         SetProgressPixelWidth(_progressTrackWidth * ProgressRatio);

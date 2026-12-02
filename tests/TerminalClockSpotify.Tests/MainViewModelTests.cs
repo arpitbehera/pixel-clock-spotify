@@ -153,13 +153,13 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
-    public async Task ControlsFollowDisplayedDocumentAndHideImmediatelyOnPauseOrSwitch()
+    public async Task ControlsFollowTheDisplayedDocumentWhenSwitchingOrResuming()
     {
         var zig = new MediaTarget("chrome", "radio-tab", MediaPlatform.ZigZag);
         var youtube = new MediaTarget("chrome", "video-tab", MediaPlatform.YouTube);
         var playing = State(playbackKind: MediaPlaybackKind.Playing);
         var service = new FakeMediaSessionService(playing with { Target = zig }, playing with { Target = youtube },
-            NowPlayingState.Idle()) { ToggleResult = true };
+            playing with { Target = youtube, PlaybackKind = MediaPlaybackKind.Paused }) { ToggleResult = true };
         var vm = new MainViewModel(service, ["Spotify"]);
         await vm.RefreshMediaAsync(default);
         Assert.True(vm.ShowZigZagControls);
@@ -171,7 +171,7 @@ public sealed class MainViewModelTests
         Assert.True(await vm.TogglePlayPauseAsync(default));
         Assert.Equal(youtube, service.LastTarget);
         await vm.RefreshMediaAsync(default);
-        Assert.True(vm.IsIdle);
+        Assert.False(vm.IsIdle);
         Assert.True(await vm.TogglePlayPauseAsync(default));
         Assert.Equal(MediaAction.Resume, service.LastAction);
         Assert.Equal(youtube, service.LastTarget);
@@ -182,7 +182,7 @@ public sealed class MainViewModelTests
     {
         var state = State(playbackKind: MediaPlaybackKind.Playing) with
             { Target = new MediaTarget("chrome", "guest", MediaPlatform.ZigZag), CanRandom = false, CanNext = true };
-        var service = new FakeMediaSessionService(state) { ToggleResult = true };
+        var service = new FakeMediaSessionService(state, state with { PlaybackKind = MediaPlaybackKind.Paused }) { ToggleResult = true };
         var vm = new MainViewModel(service, ["Spotify"]);
         await vm.RefreshMediaAsync(default);
         Assert.True(vm.ShowZigZagControls);
@@ -191,6 +191,42 @@ public sealed class MainViewModelTests
         Assert.False(await vm.ControlAsync(MediaAction.Random, default));
         Assert.True(await vm.ControlAsync(MediaAction.Next, default));
         Assert.Equal(1, service.ToggleCalls);
+        await vm.RefreshMediaAsync(default);
+        Assert.True(vm.ShowZigZagControls);
+        Assert.False(vm.CanExplore);
+        Assert.False(vm.CanNext);
+        Assert.False(await vm.ControlAsync(MediaAction.Next, default));
+    }
+
+    [Fact]
+    public async Task ExternalPauseKeepsTheTrackArtworkFrozenPositionAndResumeRouteUntilClosed()
+    {
+        var time = TimeSpan.Zero;
+        var cover = new object();
+        var playing = State(12, 80, MediaPlaybackKind.Playing, [1]);
+        var paused = playing with { Header = "PAUSED ON SPOTIFY", PlaybackKind = MediaPlaybackKind.Paused, Position = TimeSpan.FromSeconds(15) };
+        var service = new FakeMediaSessionService(playing, paused, NowPlayingState.Idle()) { ToggleResult = true };
+        var vm = new MainViewModel(service, ["Spotify"], () => time, new FakeArtworkImageProvider(cover, null));
+        await vm.RefreshMediaAsync(default);
+        time = TimeSpan.FromSeconds(3);
+        await vm.RefreshMediaAsync(default);
+        time = TimeSpan.FromSeconds(120);
+        vm.RefreshProgress();
+        Assert.False(vm.IsIdle);
+        Assert.Equal("PAUSED ON SPOTIFY", vm.Header);
+        Assert.Equal("Track", vm.Title);
+        Assert.Equal("Artist", vm.Artist);
+        Assert.Equal("Album", vm.Album);
+        Assert.Same(cover, vm.ArtworkImage);
+        Assert.Equal("0:15", vm.ElapsedText);
+        Assert.Equal(15d / 80, vm.ProgressRatio);
+        Assert.Equal(playing.Target, vm.DisplayedTarget);
+        Assert.True(await vm.TogglePlayPauseAsync(default));
+        Assert.Equal(playing.Target, service.LastTarget);
+        Assert.Equal(MediaAction.Resume, service.LastAction);
+        await vm.RefreshMediaAsync(default);
+        Assert.True(vm.IsIdle);
+        Assert.False(await vm.TogglePlayPauseAsync(default));
     }
 
     [Fact]

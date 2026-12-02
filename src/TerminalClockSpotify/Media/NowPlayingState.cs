@@ -23,6 +23,17 @@ public sealed record NowPlayingState(
     bool CanRandom = true,
     bool CanNext = true)
 {
+    public static string SourceHeader(MediaPlatform source, MediaPlaybackKind playback)
+    {
+        var platform = source switch
+        {
+            MediaPlatform.YouTubeMusic => "YOUTUBE MUSIC",
+            MediaPlatform.ZigZag => "ZIG~ZAG",
+            _ => source.ToString().ToUpperInvariant()
+        };
+        return playback == MediaPlaybackKind.Paused ? $"PAUSED ON {platform}" : $"NOW PLAYING ON {platform}";
+    }
+
     public static NowPlayingState Idle() =>
         new("NOW PLAYING", "NO ACTIVE SESSION", "", "", TimeSpan.Zero, TimeSpan.Zero, MediaPlaybackKind.Stopped, null);
 }

@@ -11,7 +11,6 @@
   let retry = null;
   let delay = 1000;
 
-  let resumeId = null;
   let pausedRetryUsed = false;
   let lastHostError = '';
 
@@ -35,6 +34,7 @@
   function closeHost() {
     clearRetry();
     delay = 1000;
+    pausedRetryUsed = false;
     const old = native;
     native = null;
     old?.disconnect();
@@ -47,7 +47,7 @@
   function reconnect() {
     if (retry !== null) return;
     if (!anyPlaying()) {
-      if (!resumeId || pausedRetryUsed) return;
+      if (!sessions.size || pausedRetryUsed) return;
       pausedRetryUsed = true;
     }
     const deadline = Date.now() + delay;
@@ -78,7 +78,7 @@
   }
 
   function openHost() {
-    if (native || retry !== null || (!anyPlaying() && !resumeId)) return;
+    if (native || retry !== null || !sessions.size) return;
     let port;
     try {
       port = runtime.connectNative('org.pixelclock.media');
@@ -102,10 +102,6 @@
       if (!['toggle', 'random', 'next'].includes(command.action)) return;
       const session = sessions.get(command.id);
       if (!session) return;
-      if (command.action === 'toggle' && command.expectedPlaying === true && session.state.playing) {
-        resumeId = command.id;
-        pausedRetryUsed = false;
-      }
       sendDocument(session.port, command);
     });
     // The desktop removes the entire connection on EOF, including paused sessions.
@@ -133,25 +129,23 @@
       };
       if (typeof state.canRandom === 'boolean') message.canRandom = state.canRandom;
       if (typeof state.canNext === 'boolean') message.canNext = state.canNext;
+      const firstDocument = sessions.size === 0;
       const startsPlaying = state.playing && !sessions.get(id)?.state.playing;
       sessions.set(id, { port, state: message });
       if (startsPlaying) {
-        if (resumeId === id) resumeId = null;
         pausedRetryUsed = false;
         delay = Math.min(60000, Math.max(1000, Number(state.reconnectDelay) || 1000));
         clearRetry();
       }
       if (native) sendNative(message);
-      if (!anyPlaying() && !resumeId) closeHost();
-      else if (!native && (startsPlaying || (anyPlaying() && retry === null))) openHost();
+      else if (firstDocument || startsPlaying || (anyPlaying() && retry === null)) openHost();
     });
     port.onDisconnect.addListener(() => {
       void runtime.lastError;
       if (sessions.get(id)?.port !== port) return;
       sessions.delete(id);
-      if (id === resumeId) resumeId = null;
       sendNative({ type: 'remove', id });
-      if (!anyPlaying() && !resumeId) closeHost();
+      if (!sessions.size) closeHost();
     });
   });
 })();

@@ -7,15 +7,9 @@ public sealed record BrowserSession(MediaCandidate Candidate, string Title, stri
 {
     public NowPlayingState Snapshot(long now, byte[]? artwork)
     {
-        var platform = Candidate.Target.Platform switch
-        {
-            MediaPlatform.YouTubeMusic => "YOUTUBE MUSIC",
-            MediaPlatform.ZigZag => "ZIG~ZAG",
-            var other => other.ToString().ToUpperInvariant()
-        };
         var elapsed = Candidate.Playback == MediaPlaybackKind.Playing ? Math.Max(0, now - ObservedAt) / 1000d * Rate : 0;
         var position = Duration > 0 ? Math.Clamp(Position + elapsed, 0, Duration) : Position > 0 ? Position + elapsed : 0;
-        return new($"NOW PLAYING ON {platform}", Title.Length == 0 ? "UNKNOWN TRACK" : Title, Artist, Album,
+        return new(NowPlayingState.SourceHeader(Candidate.Target.Platform, Candidate.Playback), Title.Length == 0 ? "UNKNOWN TRACK" : Title, Artist, Album,
             TimeSpan.FromSeconds(position), TimeSpan.FromSeconds(Duration),
             Candidate.Playback, artwork, Candidate.Target, Rate, CanRandom, CanNext);
     }
@@ -56,6 +50,20 @@ public sealed class BrowserSessions
                 Text(update.Artwork, 4096), Seconds(update.Position), Seconds(update.Duration),
                 update.Rate is >= 0 and <= 16 ? update.Rate.Value : 1, Math.Clamp(update.ObservedAt ?? now, 0, now),
                 update.CanRandom ?? true, update.CanNext ?? true);
+            if (!playing && old != null && old.Candidate.Target == target && (state.Title.Length == 0 || state.Title == old.Title))
+            {
+                // A player can clear optional metadata or its timeline as it pauses.
+                state = state with
+                {
+                    Title = state.Title.Length == 0 ? old.Title : state.Title,
+                    Artist = state.Artist.Length == 0 ? old.Artist : state.Artist,
+                    Album = state.Album.Length == 0 ? old.Album : state.Album,
+                    Artwork = state.Artwork.Length == 0 ? old.Artwork : state.Artwork,
+                    Duration = state.Duration > 0 ? state.Duration : old.Duration,
+                    Position = update.Position == null || (state.Position == 0 && state.Duration == 0 && old.Duration > 0)
+                        ? old.Snapshot(state.ObservedAt, null).Position.TotalSeconds : state.Position
+                };
+            }
             if (state == old)
                 return false;
             _sessions[key] = state;
@@ -74,13 +82,14 @@ public sealed class BrowserSessions
         }
     }
 
-    public BrowserSession? BestPlaying()
+    public BrowserSession? BestForDisplay(MediaTarget? displayed = null)
     {
         lock (_gate)
         {
+            var resume = displayed?.Connection == null ? null : ResumeRoute(displayed);
             BrowserSession? best = null;
             foreach (var item in _sessions.Values)
-                if (ReferenceEquals(MediaSessionSelector.Prefer(best?.Candidate, item.Candidate), item.Candidate))
+                if (ReferenceEquals(MediaSessionSelector.Prefer(best?.Candidate, item.Candidate, resume), item.Candidate))
                     best = item;
             return best;
         }

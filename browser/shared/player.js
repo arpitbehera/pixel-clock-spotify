@@ -134,13 +134,18 @@ const PixelClockPlayer = (() => {
     return true;
   }
 
+  let pausedAt = null;
+  let usedDetached = false;
   function read(bridge, now) {
     const session = navigator.mediaSession;
     const youtubeState = embed?.isConnected ? embedState : null;
-    if (zig && (session?.playbackState === 'none' || [-1, 0, 5].includes(youtubeState))) return null;
+    if (zig && [-1, 0, 5].includes(youtubeState)) return null;
+    // The host and iframe report the same transition on independent event queues.
+    if (zig && session?.playbackState !== 'paused' && youtubeState !== 2 &&
+        (session?.playbackState === 'none' || youtubeState === 3)) return { pending: true };
     const domMedia = activeMedia();
     const detached = zig ? null : bridge.detached;
-    const media = detached?.playing && (domMedia?.paused || domMedia?.ended || domMedia?.error || domMedia?.readyState < 2)
+    const media = detached && (detached.playing || usedDetached) && (domMedia?.paused || domMedia?.ended || domMedia?.error || domMedia?.readyState < 2)
       ? null : domMedia;
     if (media?.ended || media?.error || (!media && detached?.ended)) return null;
     let playing;
@@ -149,12 +154,24 @@ const PixelClockPlayer = (() => {
     else if (session?.playbackState === 'playing') playing = youtubeState === null || youtubeState === 1;
     else playing = soundCloud && session?.playbackState !== 'paused' && !!find('button.playControls__play.playing');
 
+    if (!playing) {
+      const paused = media ? media.paused && media.readyState > 0
+        : detached ? detached.paused
+        : session?.playbackState === 'paused' || youtubeState === 2 || (soundCloud && !!find('button.playControls__play'));
+      if (!paused) {
+        const buffering = media ? !media.paused : detached && !detached.paused;
+        return buffering ? { pending: true } : null;
+      }
+    }
+    usedDetached = !media && !!detached;
+    if (playing) pausedAt = null;
+    else pausedAt ??= now;
+
     const advertisement = !zig && !soundCloud && !spotify && !!find('#movie_player.ad-showing');
     const metadata = advertisement ? null : session?.metadata;
     const fallback = advertisement ? { title: text('#movie_player .ytp-ad-title') || 'Advertisement' }
       : metadata?.title && metadata.artist && metadata.artwork.length ? {} : siteMetadata();
     const title = clean(metadata?.title) || fallback.title || '';
-    if (!playing && !title && !media && !detached) return null;
 
     let duration = 0, position = 0, rate = 1;
     const sample = detached ?? bridge.timeline;
@@ -164,7 +181,7 @@ const PixelClockPlayer = (() => {
       rate = media.playbackRate;
     } else if (sample) {
       duration = sample.duration;
-      position = projected(sample, now);
+      position = projected(sample, pausedAt ?? now);
       rate = sample.rate;
     } else if (zig) {
       const slider = find('[data-testid="progress-bar"][role="slider"]');

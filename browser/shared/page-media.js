@@ -17,7 +17,7 @@
       const audio = detached && !detached.isConnected ? detached : null;
       const sample = audio && {
         playing: !audio.paused && !audio.ended && audio.readyState >= 2,
-        ended: audio.ended || !!audio.error, duration: audio.duration, position: audio.currentTime,
+        paused: audio.paused && audio.readyState > 0, ended: audio.ended || !!audio.error, duration: audio.duration, position: audio.currentTime,
         rate: audio.playbackRate, at: Date.now()
       };
       document.dispatchEvent(new CustomEvent('pixelclock-media-state', {

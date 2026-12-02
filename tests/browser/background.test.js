@@ -100,18 +100,20 @@ test('a disconnect between native writes replays the newest state on the next co
   assert.equal(hosts[1].sent.at(-1).title, 'replacement');
 });
 
-test('all externally paused pages release the relay and a real resume wakes it immediately', () => {
+test('an external pause retains its document route until the player closes', () => {
   const { connect, hosts, timers } = harness();
   const tab = connect('open.spotify.com', firstId);
   tab.onMessage.fire(playback);
   tab.onMessage.fire({ ...playback, playing: false });
-  assert.ok(hosts[0].disconnected);
+  assert.ok(!hosts[0].disconnected);
   assert.equal(timers.size, 0);
-  tab.onMessage.fire({ ...playback, playing: false, title: 'Still paused' });
-  assert.equal(hosts.length, 1);
+  hosts[0].onMessage.fire({ type: 'command', id: firstId, action: 'toggle', expectedPlaying: false });
+  assert.equal(tab.sent.at(-1).expectedPlaying, false);
   tab.onMessage.fire({ ...playback, activatedAt: 61 });
-  assert.equal(hosts.length, 2);
-  assert.equal(hosts[1].sent[0].activatedAt, 61);
+  assert.equal(hosts.length, 1);
+  assert.equal(hosts[0].sent.at(-1).activatedAt, 61);
+  tab.disconnect();
+  assert.ok(hosts[0].disconnected);
 });
 
 test('an applet pause keeps a command route but only retries a lost paused-only relay once', () => {

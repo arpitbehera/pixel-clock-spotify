@@ -132,11 +132,18 @@ async function main() {
       bar.className = 'playControls';
       bar.innerHTML = '<button class="playControls__play"></button><a class="playbackSoundBadge__titleLink">Late mount</a>';
       document.body.append(bar);
+      bar.querySelector('button').addEventListener('click', event => event.currentTarget.classList.toggle('playing'));
     });
     await soundCloud.evaluate(() => document.querySelector('.playControls__play').classList.add('playing'));
     await eventually(async () => (await snapshots()).some(m => m.host === 'soundcloud.com' && m.playing && m.title === 'Late mount'),
       'SoundCloud late player mount and class-only playback');
-    console.log('Chromium extension smoke passed for independent playback, capabilities, controls, and cleanup.');
+    const soundCloudId = (await snapshots()).find(m => m.host === 'soundcloud.com').id;
+    await soundCloud.locator('button.playControls__play').click();
+    await eventually(async () => (await snapshots()).at(-1).playing === false, 'external pause of the last player');
+    await worker.evaluate(id => issueCommand({ type: 'command', id, action: 'toggle', expectedPlaying: false }), soundCloudId);
+    await eventually(async () => (await snapshots()).at(-1).id === soundCloudId && (await snapshots()).at(-1).playing,
+      'resume of the externally paused document');
+    console.log('Chromium extension smoke passed for independent playback, external pause and resume, controls, and cleanup.');
   } finally {
     await context?.close();
     fs.rmSync(dir, { recursive: true, force: true });

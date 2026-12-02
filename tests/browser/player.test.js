@@ -31,7 +31,7 @@ test('zig~zag uses the site timeline instead of its looping one-second audio anc
   assert.deepEqual([snapshot.title, snapshot.album, snapshot.duration, snapshot.position, snapshot.playing],
     ['Song','Album',129,44,true]);
   session.playbackState = 'none';
-  assert.equal(player.read({}, 2000), null);
+  assert.equal(player.read({}, 2000).pending, true);
 });
 
 test('YouTube reads local video progress and clears ended sessions regardless of lingering Media Session state', () => {
@@ -45,6 +45,16 @@ test('YouTube reads local video progress and clears ended sessions regardless of
   assert.equal(player.read({}, 1000), null);
 });
 
+test('a page that loses its player and retains only a document title has no paused session', () => {
+  const { player, media, session } = page('www.youtube.com');
+  session.metadata = null;
+  const video = { paused: true, ended: false, readyState: 4, duration: 120, currentTime: 50 };
+  media.push(video);
+  assert.equal(player.read({}, 1000).playing, false);
+  media.pop();
+  assert.equal(player.read({}, 2000), null);
+});
+
 test('detached SoundCloud audio and unsupported artwork URLs', () => {
   const { player, session } = page('soundcloud.com');
   session.metadata.artwork = [{ src: 'http://unsafe.invalid/cover' }];
@@ -55,7 +65,7 @@ test('detached SoundCloud audio and unsupported artwork URLs', () => {
 
 test('Spotify Web does not claim local playback based on a remote device control', () => {
   const { player } = page('open.spotify.com');
-  assert.equal(player.read({}, 2000).playing, false);
+  assert.equal(player.read({}, 2000), null);
 });
 
 test('zig~zag advertises and clicks the exact enabled site buttons, including site mode changes', () => {
@@ -117,7 +127,7 @@ test('the selected zig embed must be playing; ignore preview frames, buffering, 
   const event = (source, state) => ({ source, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onStateChange', info: state }) });
   assert.equal(player.observeEmbed(event({}, 3)), false);
   assert.equal(player.observeEmbed(event(frame.contentWindow, 3)), true);
-  assert.equal(player.read({}, 1000).playing, false);
+  assert.equal(player.read({}, 1000).pending, true);
   assert.equal(player.observeEmbed(event(frame.contentWindow, 1)), true);
   assert.equal(player.read({}, 1000).playing, true);
   assert.equal(player.observeEmbed(event(frame.contentWindow, 5)), true);
@@ -137,8 +147,32 @@ test('a stale YouTube Music playback flag cannot promote an empty or failed vide
   session.playbackState = 'playing';
   const video = { paused: true, ended: false, readyState: 0, currentTime: 0, playbackRate: 1 };
   media.push(video);
-  assert.equal(player.read({}, 2000).playing, false);
+  assert.equal(player.read({}, 2000), null);
 
   Object.assign(video, { paused: false, readyState: 4, error: { code: 3 } });
   assert.equal(player.read({}, 2000), null);
+});
+
+test('zig accepts an explicit pause before its iframe confirms it and freezes a stale playing timeline', () => {
+  const { player, session, elements } = page('zig-zag.fm');
+  const frame = { contentWindow: {}, isConnected: true };
+  elements.set('[data-testid="youtube-embed"] iframe#youtube-player', frame);
+  const embed = info => player.observeEmbed({ source: frame.contentWindow, origin: 'https://www.youtube.com',
+    data: JSON.stringify({ event: 'onStateChange', info }) });
+  session.playbackState = 'playing';
+  const bridge = { timeline: { duration: 129, position: 20, rate: 1, playing: true, at: 1000 } };
+  embed(1);
+  assert.equal(player.read(bridge, 1000).playing, true);
+  session.playbackState = 'paused';
+  assert.equal(player.read(bridge, 2000)?.playing, false);
+  session.playbackState = 'none';
+  assert.equal(player.read(bridge, 2100)?.pending, true);
+  embed(2);
+  session.playbackState = 'playing';
+  assert.equal(player.read(bridge, 3000).position, 21);
+  assert.equal(player.read(bridge, 10000).position, 21);
+  bridge.timeline = { duration: 129, position: 50, rate: 1, playing: false, at: 11000 };
+  assert.equal(player.read(bridge, 12000).position, 50);
+  embed(0);
+  assert.equal(player.read(bridge, 12000), null);
 });

@@ -22,7 +22,7 @@ public sealed class BrowserSessionsTests
     public void SourceIsIdentifiedByExactOrigin(string host, MediaPlatform expected)
     {
         _sessions.Receive("firefox", State(host, Now), Now);
-        Assert.Equal(expected, _sessions.BestPlaying()!.Candidate.Target.Platform);
+        Assert.Equal(expected, _sessions.BestForDisplay()!.Candidate.Target.Platform);
     }
 
     [Fact]
@@ -31,19 +31,44 @@ public sealed class BrowserSessionsTests
         _sessions.Receive("chrome", State("youtube.com", Now - 50), Now);
         _sessions.Receive("firefox", State("youtube.com", Now - 5), Now);
         _sessions.Receive("chrome", State("youtube.com", Now - 50, title: "edited"), Now);
-        Assert.Equal("firefox", _sessions.BestPlaying()!.Candidate.Target.Connection);
+        Assert.Equal("firefox", _sessions.BestForDisplay()!.Candidate.Target.Connection);
         _sessions.Receive("firefox", State("youtube.com", Now - 5, false), Now);
-        Assert.Equal("edited", _sessions.BestPlaying()!.Title);
+        Assert.Equal("edited", _sessions.BestForDisplay()!.Title);
         _sessions.Disconnect("firefox");
         _sessions.Receive("chrome", """{"type":"remove","id":"tab"}""", Now);
-        Assert.Null(_sessions.BestPlaying());
+        Assert.Null(_sessions.BestForDisplay());
+    }
+
+    [Fact]
+    public void PauseRetainsOnlyTheDisplayedDocumentAndItsLastKnownTrackDetails()
+    {
+        _sessions.Receive("c", State("soundcloud.com", Now - 1, false, id: "background"), Now);
+        Assert.Null(_sessions.BestForDisplay(null));
+        _sessions.Receive("c", """{"type":"state","id":"tab","host":"youtube.com","playing":true,"title":"Song","artist":"Band","album":"Record","artwork":"https://i.ytimg.com/cover.jpg","position":10,"duration":90}""", Now);
+        var target = _sessions.BestForDisplay(null)!.Candidate.Target;
+        _sessions.Receive("c", """{"type":"state","id":"tab","host":"youtube.com","playing":false,"position":12}""", Now + 2000);
+        var paused = _sessions.BestForDisplay(target)!;
+        var snapshot = paused.Snapshot(Now + 60000, null);
+        Assert.Equal("PAUSED ON YOUTUBE", snapshot.Header);
+        Assert.Equal("Song", snapshot.Title);
+        Assert.Equal("Band", snapshot.Artist);
+        Assert.Equal("Record", snapshot.Album);
+        Assert.Equal("https://i.ytimg.com/cover.jpg", paused.Artwork);
+        Assert.Equal(TimeSpan.FromSeconds(12), snapshot.Position);
+        Assert.Equal(TimeSpan.FromSeconds(90), snapshot.Duration);
+        Assert.Equal(MediaPlaybackKind.Paused, snapshot.PlaybackKind);
+        _sessions.Receive("c", State("zig-zag.fm", Now, id: "other"), Now);
+        Assert.Equal("other", _sessions.BestForDisplay(target)!.Candidate.Target.Id);
+        _sessions.Receive("c", """{"type":"remove","id":"other"}""", Now);
+        _sessions.Receive("c", """{"type":"remove","id":"tab"}""", Now);
+        Assert.Null(_sessions.BestForDisplay(target));
     }
 
     [Fact]
     public void CommandsValidateTheExactDocumentPlaybackAndAvailableActions()
     {
         _sessions.Receive("c", State("www.zig-zag.fm", Now), Now);
-        var target = _sessions.BestPlaying()!.Candidate.Target;
+        var target = _sessions.BestForDisplay()!.Candidate.Target;
         using var command = JsonDocument.Parse(_sessions.Command(target, MediaAction.Next)!);
         Assert.Equal("next", command.RootElement.GetProperty("action").GetString());
         Assert.Equal(target.Id, command.RootElement.GetProperty("id").GetString());
@@ -64,7 +89,7 @@ public sealed class BrowserSessionsTests
         var id = Guid.NewGuid().ToString("D");
         var paused = State("youtube.com", Now, false, id);
         _sessions.Receive("first", State("youtube.com", Now, id: id), Now);
-        var oldRoute = _sessions.BestPlaying()!.Candidate.Target;
+        var oldRoute = _sessions.BestForDisplay()!.Candidate.Target;
         _sessions.Disconnect("first");
         _sessions.Receive("second", paused, Now);
         Assert.Equal("second", _sessions.ResumeRoute(oldRoute)?.Connection);
@@ -79,7 +104,7 @@ public sealed class BrowserSessionsTests
     public void MissingMetadataAndArtworkStillProduceAPlayableSnapshot()
     {
         _sessions.Receive("chrome", """{"type":"state","id":"1","host":"youtube.com","playing":true}""", Now);
-        var state = _sessions.BestPlaying()!.Snapshot(Now, null);
+        var state = _sessions.BestForDisplay()!.Snapshot(Now, null);
         Assert.Equal("UNKNOWN TRACK", state.Title);
         Assert.Equal(string.Empty, state.Artist);
         Assert.Equal(TimeSpan.Zero, state.Duration);
@@ -94,14 +119,14 @@ public sealed class BrowserSessionsTests
     public void MalformedOrUnknownMessagesCannotSelectASession(string json)
     {
         Assert.False(_sessions.Receive("browser", json, Now));
-        Assert.Null(_sessions.BestPlaying());
+        Assert.Null(_sessions.BestForDisplay());
     }
 
     [Fact]
     public void TimelineProjectsFromOriginalObservationAcrossReconnect()
     {
         _sessions.Receive("profile", State("music.youtube.com", Now - 7000), Now + 2000);
-        var state = _sessions.BestPlaying()!.Snapshot(Now + 4000, null);
+        var state = _sessions.BestForDisplay()!.Snapshot(Now + 4000, null);
         Assert.Equal(TimeSpan.FromSeconds(16), state.Position);
         Assert.Equal("NOW PLAYING ON YOUTUBE MUSIC", state.Header);
     }

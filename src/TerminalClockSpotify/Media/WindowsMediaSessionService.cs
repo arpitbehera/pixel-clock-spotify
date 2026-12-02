@@ -9,6 +9,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     private readonly BrowserPipeServer _pipe = new();
     private readonly BrowserArtwork _artwork = new();
     private bool _disposed;
+    private MediaTarget? _lastDisplayed;
 
     public WindowsMediaSessionService()
     {
@@ -23,21 +24,37 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
 
     public async Task<NowPlayingState> GetNowPlayingAsync(IReadOnlyList<string> spotifyTokens, CancellationToken token)
     {
-        var native = await _spotify.BestPlayingAsync(spotifyTokens, token);
+        var native = await _spotify.BestForDisplayAsync(spotifyTokens, _lastDisplayed, token);
         token.ThrowIfCancellationRequested();
-        var web = _browser.BestPlaying();
-        if (native != null && MediaSessionSelector.Prefer(web?.Candidate, native.Value.Candidate) == native.Value.Candidate)
+        var web = _browser.BestForDisplay(_lastDisplayed);
+        if (native is { } selected &&
+            ReferenceEquals(MediaSessionSelector.Prefer(web?.Candidate, selected.Candidate, _lastDisplayed), selected.Candidate))
         {
-            var snapshot = await native.Value.Player.SnapshotAsync(token);
+            var snapshot = await selected.Player.SnapshotAsync(token);
+            token.ThrowIfCancellationRequested();
+            // Browser events and native playback can both change while the artwork is loading.
+            web = _browser.BestForDisplay(_lastDisplayed);
             if (snapshot != null)
             {
-                _artwork.Select("");
-                return snapshot;
+                var observed = selected.Candidate with { Playback = snapshot.PlaybackKind };
+                if (ReferenceEquals(MediaSessionSelector.Prefer(web?.Candidate, observed, _lastDisplayed), observed))
+                {
+                    _artwork.Select("");
+                    _lastDisplayed = snapshot.Target;
+                    return snapshot;
+                }
             }
-            web = _browser.BestPlaying();
         }
         var bytes = _artwork.Select(web?.Artwork ?? "");
-        return web?.Snapshot(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), bytes) ?? NowPlayingState.Idle();
+        if (web == null)
+        {
+            // A browser relay can replay the same document UUID after reconnecting.
+            // A stopped or removed native session must play again to become eligible.
+            if (_lastDisplayed?.Connection == null) _lastDisplayed = null;
+            return NowPlayingState.Idle();
+        }
+        _lastDisplayed = web.Candidate.Target;
+        return web.Snapshot(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), bytes);
     }
 
     public async Task<bool> ControlAsync(MediaTarget target, MediaAction action, CancellationToken token)
