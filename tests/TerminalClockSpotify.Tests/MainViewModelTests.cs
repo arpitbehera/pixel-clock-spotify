@@ -142,13 +142,66 @@ public sealed class MainViewModelTests
     [Fact]
     public async Task TogglePlayPauseDelegatesToMediaSessionService()
     {
-        var service = new FakeMediaSessionService(State()) { ToggleResult = true };
+        var service = new FakeMediaSessionService(State(playbackKind: MediaPlaybackKind.Playing)) { ToggleResult = true };
         var viewModel = new MainViewModel(service, ["Spotify"]);
 
+        await viewModel.RefreshMediaAsync(CancellationToken.None);
         var toggled = await viewModel.TogglePlayPauseAsync(CancellationToken.None);
 
         Assert.True(toggled);
         Assert.Equal(1, service.ToggleCalls);
+    }
+
+    [Fact]
+    public async Task ControlsFollowDisplayedDocumentAndHideImmediatelyOnPauseOrSwitch()
+    {
+        var zig = new MediaTarget("chrome", "radio-tab", MediaPlatform.ZigZag);
+        var youtube = new MediaTarget("chrome", "video-tab", MediaPlatform.YouTube);
+        var playing = State(playbackKind: MediaPlaybackKind.Playing);
+        var service = new FakeMediaSessionService(playing with { Target = zig }, playing with { Target = youtube },
+            NowPlayingState.Idle()) { ToggleResult = true };
+        var vm = new MainViewModel(service, ["Spotify"]);
+        await vm.RefreshMediaAsync(default);
+        Assert.True(vm.ShowZigZagControls);
+        Assert.True(await vm.ControlAsync(MediaAction.Next, default));
+        Assert.Equal(zig, service.LastTarget);
+        await vm.RefreshMediaAsync(default);
+        Assert.False(vm.ShowZigZagControls);
+        Assert.False(await vm.ControlAsync(MediaAction.Random, default));
+        Assert.True(await vm.TogglePlayPauseAsync(default));
+        Assert.Equal(youtube, service.LastTarget);
+        await vm.RefreshMediaAsync(default);
+        Assert.True(vm.IsIdle);
+        Assert.True(await vm.TogglePlayPauseAsync(default));
+        Assert.Equal(MediaAction.Resume, service.LastAction);
+        Assert.Equal(youtube, service.LastTarget);
+    }
+
+    [Fact]
+    public async Task UnavailableZigActionIsDisabledWithoutHidingOtherControls()
+    {
+        var state = State(playbackKind: MediaPlaybackKind.Playing) with
+            { Target = new MediaTarget("chrome", "guest", MediaPlatform.ZigZag), CanRandom = false, CanNext = true };
+        var service = new FakeMediaSessionService(state) { ToggleResult = true };
+        var vm = new MainViewModel(service, ["Spotify"]);
+        await vm.RefreshMediaAsync(default);
+        Assert.True(vm.ShowZigZagControls);
+        Assert.False(vm.CanExplore);
+        Assert.True(vm.CanNext);
+        Assert.False(await vm.ControlAsync(MediaAction.Random, default));
+        Assert.True(await vm.ControlAsync(MediaAction.Next, default));
+        Assert.Equal(1, service.ToggleCalls);
+    }
+
+    [Fact]
+    public async Task UnknownDurationKeepsReportedElapsedAndAnEmptyProgressBar()
+    {
+        var state = State(30, 0, MediaPlaybackKind.Playing);
+        var vm = new MainViewModel(new FakeMediaSessionService(state), ["Spotify"], () => TimeSpan.Zero);
+        await vm.RefreshMediaAsync(default);
+        Assert.Equal("0:30", vm.ElapsedText);
+        Assert.Equal("--:--", vm.DurationText);
+        Assert.Equal(0, vm.ProgressRatio);
     }
 
     private static NowPlayingState State(
@@ -164,7 +217,7 @@ public sealed class MainViewModelTests
             TimeSpan.FromSeconds(position),
             TimeSpan.FromSeconds(duration),
             playbackKind,
-            thumbnailBytes);
+            thumbnailBytes, new MediaTarget(null, "native", MediaPlatform.Spotify));
 
     private sealed class FakeMediaSessionService(params NowPlayingState[] states) : IMediaSessionService
     {
@@ -176,8 +229,14 @@ public sealed class MainViewModelTests
         public Task<NowPlayingState> GetNowPlayingAsync(IReadOnlyList<string> spotifyTokens, CancellationToken cancellationToken) =>
             Task.FromResult(_states.Dequeue());
 
-        public Task<bool> TogglePlayPauseAsync(IReadOnlyList<string> spotifyTokens, CancellationToken cancellationToken)
+        public event Action? Changed { add { } remove { } }
+        public void Dispose() { }
+        public MediaTarget? LastTarget { get; private set; }
+        public MediaAction? LastAction { get; private set; }
+        public Task<bool> ControlAsync(MediaTarget target, MediaAction action, CancellationToken cancellationToken)
         {
+            LastTarget = target;
+            LastAction = action;
             ToggleCalls++;
             return Task.FromResult(ToggleResult);
         }

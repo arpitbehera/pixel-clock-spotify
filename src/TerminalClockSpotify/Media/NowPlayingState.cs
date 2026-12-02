@@ -1,18 +1,13 @@
 namespace TerminalClockSpotify.Media;
 
-public enum MediaPlaybackKind
-{
-    Unknown,
-    Playing,
-    Paused,
-    Stopped
-}
+public enum MediaPlaybackKind { Unknown, Playing, Paused, Stopped }
 
-public sealed record MediaSessionCandidate(
-    string SourceApplicationId,
-    string Title,
-    MediaPlaybackKind PlaybackKind,
-    DateTimeOffset LastUpdated);
+// Values are in display priority order.
+public enum MediaPlatform { Spotify, YouTube, YouTubeMusic, SoundCloud, ZigZag }
+public enum MediaAction { Toggle, Resume, Random, Next }
+
+public sealed record MediaTarget(string? Connection, string Id, MediaPlatform Platform);
+public sealed record MediaCandidate(MediaTarget Target, MediaPlaybackKind Playback, long ActivatedAt);
 
 public sealed record NowPlayingState(
     string Header,
@@ -22,8 +17,12 @@ public sealed record NowPlayingState(
     TimeSpan Position,
     TimeSpan Duration,
     MediaPlaybackKind PlaybackKind,
-    byte[]? ThumbnailBytes)
+    byte[]? ThumbnailBytes,
+    MediaTarget? Target = null,
+    double Rate = 1,
+    bool CanRandom = true,
+    bool CanNext = true)
 {
-    public static NowPlayingState Idle(string message) =>
-        new("NOW PLAYING ON SPOTIFY", message, string.Empty, string.Empty, TimeSpan.Zero, TimeSpan.Zero, MediaPlaybackKind.Stopped, null);
+    public static NowPlayingState Idle() =>
+        new("NOW PLAYING", "NO ACTIVE SESSION", "", "", TimeSpan.Zero, TimeSpan.Zero, MediaPlaybackKind.Stopped, null);
 }

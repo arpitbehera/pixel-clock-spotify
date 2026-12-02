@@ -2,20 +2,18 @@ namespace TerminalClockSpotify.Media;
 
 public static class MediaSessionSelector
 {
-    public static MediaSessionCandidate? Select(IReadOnlyList<MediaSessionCandidate> sessions, IReadOnlyList<string> spotifyTokens)
+    // In a tie retain the first candidate. Providers enumerate persistent sessions in insertion order.
+    public static MediaCandidate? Prefer(MediaCandidate? playing, MediaCandidate candidate)
     {
-        var matches = sessions
-            .Where(session => spotifyTokens.Any(token => session.SourceApplicationId.Contains(token, StringComparison.OrdinalIgnoreCase)))
-            .ToArray();
+        if (playing?.Playback != MediaPlaybackKind.Playing)
+            playing = null;
+        if (candidate.Playback != MediaPlaybackKind.Playing)
+            return playing;
 
-        return matches
-            .OrderBy(session => session.PlaybackKind switch
-            {
-                MediaPlaybackKind.Playing => 0,
-                MediaPlaybackKind.Paused => 1,
-                MediaPlaybackKind.Stopped => 2,
-                _ => 3
-            })
-            .FirstOrDefault();
+        if (playing is null || candidate.Target.Platform < playing.Target.Platform ||
+            (candidate.Target.Platform == playing.Target.Platform && candidate.ActivatedAt > playing.ActivatedAt))
+            return candidate;
+
+        return playing;
     }
 }

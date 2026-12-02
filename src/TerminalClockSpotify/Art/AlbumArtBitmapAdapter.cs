@@ -10,7 +10,7 @@ public sealed class AlbumArtBitmapAdapter : IArtworkImageProvider
 {
     private readonly RollingFileLogger _logger;
     private readonly ArtworkCache<object> _cache;
-    private readonly HashSet<string> _loggedDecodeFailures = [];
+    private string? _lastDecodeFailure;
 
     public AlbumArtBitmapAdapter(RollingFileLogger logger)
     {
@@ -25,8 +25,22 @@ public sealed class AlbumArtBitmapAdapter : IArtworkImageProvider
         try
         {
             using var stream = new MemoryStream(thumbnailBytes);
-            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-            var frame = decoder.Frames[0];
+            // Browser covers can be much larger than the 32px output. Read dimensions
+            // lazily, then ask WIC for a small decode before allocating our pixel buffers.
+            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+            BitmapSource frame = decoder.Frames[0];
+            if (Math.Max(frame.PixelWidth, frame.PixelHeight) > 256)
+            {
+                using var scaledStream = new MemoryStream(thumbnailBytes);
+                var scaled = new BitmapImage();
+                scaled.BeginInit();
+                scaled.StreamSource = scaledStream;
+                scaled.CacheOption = BitmapCacheOption.OnLoad;
+                if (frame.PixelWidth >= frame.PixelHeight) scaled.DecodePixelWidth = 256;
+                else scaled.DecodePixelHeight = 256;
+                scaled.EndInit();
+                frame = scaled;
+            }
             var source = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
             var stride = source.PixelWidth * 4;
             var sourceBytes = new byte[stride * source.PixelHeight];
@@ -64,8 +78,11 @@ public sealed class AlbumArtBitmapAdapter : IArtworkImageProvider
         catch (Exception exception)
         {
             var hash = Convert.ToHexString(SHA256.HashData(thumbnailBytes));
-            if (_loggedDecodeFailures.Add(hash))
+            if (_lastDecodeFailure != hash)
+            {
+                _lastDecodeFailure = hash;
                 _logger.Warn($"Failed to decode media thumbnail {hash}: {exception.Message}");
+            }
             return null;
         }
     }

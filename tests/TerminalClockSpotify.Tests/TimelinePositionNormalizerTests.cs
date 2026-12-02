@@ -18,6 +18,15 @@ public sealed class TimelinePositionNormalizerTests
                 UpdatedAt,
                 UpdatedAt.AddSeconds(5)));
 
+    [Fact]
+    public void UnknownDurationAdvancesAnAvailablePositionAtPlaybackRate()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(17.5), TimelinePositionNormalizer.Normalize(
+            TimeSpan.FromSeconds(10), TimeSpan.Zero, MediaPlaybackKind.Playing, UpdatedAt, UpdatedAt.AddSeconds(5), 1.5));
+        Assert.Equal(TimeSpan.Zero, TimelinePositionNormalizer.Normalize(
+            TimeSpan.Zero, TimeSpan.Zero, MediaPlaybackKind.Playing, UpdatedAt, UpdatedAt.AddSeconds(5)));
+    }
+
     [Theory]
     [InlineData(MediaPlaybackKind.Paused)]
     [InlineData(MediaPlaybackKind.Stopped)]

@@ -1,60 +1,46 @@
 using TerminalClockSpotify.Media;
-using Xunit;
 
 namespace TerminalClockSpotify.Tests;
 
 public sealed class MediaSessionSelectorTests
 {
     [Fact]
-    public void SelectPrefersPlayingSpotifySession()
+    public void EachPlatformBeatsEveryLowerPriorityPlatformEvenWhenOlder()
     {
-        var sessions = new[]
+        MediaPlatform[] platforms = [MediaPlatform.Spotify, MediaPlatform.YouTube, MediaPlatform.YouTubeMusic,
+            MediaPlatform.SoundCloud, MediaPlatform.ZigZag];
+        for (var i = 0; i < platforms.Length - 1; i++)
         {
-            new MediaSessionCandidate("Other.Player", "Song", MediaPlaybackKind.Playing, DateTimeOffset.UtcNow),
-            new MediaSessionCandidate("Spotify.exe", "Track", MediaPlaybackKind.Playing, DateTimeOffset.UtcNow.AddSeconds(-10)),
-            new MediaSessionCandidate("Spotify.Store", "Paused", MediaPlaybackKind.Paused, DateTimeOffset.UtcNow),
-        };
+            var higher = Candidate(platforms[i], 1);
+            foreach (var lower in platforms.Skip(i + 1))
+            {
+                Assert.Equal(higher, MediaSessionSelector.Prefer(Candidate(lower, 9), higher));
+                Assert.Equal(higher, MediaSessionSelector.Prefer(higher, Candidate(lower, 9)));
+            }
+        }
+    }
 
-        var selected = MediaSessionSelector.Select(sessions, ["Spotify"]);
-
-        Assert.Equal("Spotify.exe", selected?.SourceApplicationId);
+    [Theory]
+    [InlineData(MediaPlaybackKind.Paused)]
+    [InlineData(MediaPlaybackKind.Unknown)]
+    [InlineData(MediaPlaybackKind.Stopped)]
+    public void OnlyPlayingSessionsParticipate(MediaPlaybackKind kind)
+    {
+        var spotify = Candidate(MediaPlatform.Spotify, 3) with { Playback = kind };
+        var radio = Candidate(MediaPlatform.ZigZag, 1);
+        Assert.Null(MediaSessionSelector.Prefer(null, spotify));
+        Assert.Equal(radio, MediaSessionSelector.Prefer(radio, spotify));
+        Assert.Equal(radio, MediaSessionSelector.Prefer(spotify, radio));
     }
 
     [Fact]
-    public void SelectPrefersPausedSpotifyOverMoreRecentStoppedSpotify()
+    public void NewestActivationWinsOnSamePlatform()
     {
-        var old = DateTimeOffset.Parse("2026-05-28T10:00:00Z");
-        var recent = DateTimeOffset.Parse("2026-05-28T10:10:00Z");
-
-        var selected = MediaSessionSelector.Select([
-            new MediaSessionCandidate("Spotify.exe", "Old", MediaPlaybackKind.Paused, old),
-            new MediaSessionCandidate("Spotify.Store", "Recent", MediaPlaybackKind.Stopped, recent),
-        ], ["Spotify"]);
-
-        Assert.Equal("Spotify.exe", selected?.SourceApplicationId);
+        var newer = Candidate(MediaPlatform.SoundCloud, 2);
+        Assert.Equal(newer, MediaSessionSelector.Prefer(newer, Candidate(MediaPlatform.SoundCloud, 1)));
+        Assert.Equal(newer, MediaSessionSelector.Prefer(Candidate(MediaPlatform.SoundCloud, 1), newer));
     }
 
-    [Fact]
-    public void SelectPreservesEnumerationOrderWithinPlaybackKind()
-    {
-        var old = DateTimeOffset.Parse("2026-05-28T10:00:00Z");
-        var recent = DateTimeOffset.Parse("2026-05-28T10:10:00Z");
-
-        var selected = MediaSessionSelector.Select([
-            new MediaSessionCandidate("Spotify.First", "First", MediaPlaybackKind.Paused, old),
-            new MediaSessionCandidate("Spotify.Second", "Second", MediaPlaybackKind.Paused, recent),
-        ], ["Spotify"]);
-
-        Assert.Equal("Spotify.First", selected?.SourceApplicationId);
-    }
-
-    [Fact]
-    public void SelectReturnsNullWhenSpotifyIsAbsent()
-    {
-        var selected = MediaSessionSelector.Select([
-            new MediaSessionCandidate("Browser", "Video", MediaPlaybackKind.Playing, DateTimeOffset.UtcNow),
-        ], ["Spotify"]);
-
-        Assert.Null(selected);
-    }
+    private static MediaCandidate Candidate(MediaPlatform platform, int activated) =>
+        new(new MediaTarget("browser", activated.ToString(), platform), MediaPlaybackKind.Playing, activated);
 }

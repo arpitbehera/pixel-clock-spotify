@@ -27,7 +27,7 @@ public partial class App : System.Windows.Application
         var config = configLoader.Load();
         var logger = new RollingFileLogger(logRoot);
         var stateStore = new AppStateStore(configRoot);
-        var mediaService = new WindowsMediaSessionService(logger);
+        var mediaService = new WindowsMediaSessionService();
         var artworkImageProvider = new AlbumArtBitmapAdapter(logger);
         var viewModel = new MainViewModel(mediaService, config.SpotifySourceAppIdContains, artworkImageProvider: artworkImageProvider);
 

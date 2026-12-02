@@ -16,6 +16,8 @@ else {
   Write-Host "Startup shortcut not found at $shortcutPath"
 }
 
+& (Join-Path $PSScriptRoot "uninstall-browser-media.ps1") -RemoveAppFiles:$RemoveAppFiles
+
 if ($RemoveAppFiles) {
   if (Test-Path $publishDir) {
     Remove-Item $publishDir -Recurse -Force

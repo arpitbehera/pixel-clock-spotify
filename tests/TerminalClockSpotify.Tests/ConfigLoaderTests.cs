@@ -24,6 +24,21 @@ public sealed class ConfigLoaderTests
         Assert.True(File.Exists(Path.Combine(root.Path, "appsettings.json")));
     }
 
+    [Theory]
+    [InlineData("null", "Spotify")]
+    [InlineData("[\"Custom.Player\"]", "Custom.Player")]
+    public void ExistingSettingsPreserveDockingAndNativePlayerMatching(string tokens, string expected)
+    {
+        using var root = TestDirectory.Create();
+        File.WriteAllText(Path.Combine(root.Path, "appsettings.json"), $$"""
+        { "dockPosition": "top-right", "clickThrough": true, "spotifySourceAppIdContains": {{tokens}} }
+        """);
+        var config = new ConfigLoader(root.Path).Load();
+        Assert.Equal("top-right", config.DockPosition);
+        Assert.True(config.ClickThrough);
+        Assert.Equal(expected, Assert.Single(config.SpotifySourceAppIdContains));
+    }
+
     [Fact]
     public void InvalidRatiosFallBackToDefaults()
     {

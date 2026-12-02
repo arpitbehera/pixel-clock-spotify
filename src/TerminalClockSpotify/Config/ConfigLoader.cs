@@ -55,7 +55,7 @@ public sealed class ConfigLoader
                 ? defaults.TargetDisplayLabel
                 : config.TargetDisplayLabel,
             DockPosition = IsDockPosition(config.DockPosition) ? config.DockPosition : defaults.DockPosition,
-            SpotifySourceAppIdContains = config.SpotifySourceAppIdContains.Length == 0
+            SpotifySourceAppIdContains = config.SpotifySourceAppIdContains is not { Length: > 0 }
                 ? defaults.SpotifySourceAppIdContains
                 : config.SpotifySourceAppIdContains,
             PlacementRetryIntervalMs = Positive(config.PlacementRetryIntervalMs)
