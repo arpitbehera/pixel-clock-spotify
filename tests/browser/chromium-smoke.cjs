@@ -98,6 +98,31 @@ async function main() {
     assert.equal(await music.evaluate(() => navigator.mediaSession.playbackState), 'playing');
     await zig.close();
     await eventually(async () => (await snapshots()).some(m => m.type === 'remove' && m.id === state.id), 'document removal');
+    // YouTube Music may ask for confirmation when leaving during playback.
+    // A cancelled close keeps the original document and its control route alive.
+    const musicId = (await snapshots()).find(m => m.host === 'music.youtube.com').id;
+    await music.evaluate(() => addEventListener('beforeunload', event => {
+      event.preventDefault();
+      event.returnValue = '';
+    }));
+    await music.locator('[data-testid="explore-button"]').click(); // Required user activation for a browser prompt.
+    async function closeMusic(leave) {
+      const pending = music.waitForEvent('dialog', { timeout: 8000 });
+      await music.close({ runBeforeUnload: true });
+      const dialog = await pending;
+      assert.equal(dialog.type(), 'beforeunload');
+      if (leave) await dialog.accept();
+      else await dialog.dismiss();
+    }
+    await closeMusic(false);
+    await play(music, 'Still playing', 51);
+    await eventually(async () => (await snapshots()).some(m => m.id === musicId && m.title === 'Still playing' && m.playing),
+      'same playing document after cancelling navigation');
+    assert.ok(!(await snapshots()).some(m => m.id === musicId && m.type === 'remove'));
+    await closeMusic(true);
+    await eventually(async () => (await snapshots()).some(m => m.id === musicId && m.type === 'remove'),
+      'document removed after confirming navigation');
+
     // SoundCloud may mount its playback bar well after DOMContentLoaded. A
     // class-only play transition on that bar must wake an otherwise idle page.
     const soundCloud = await context.newPage();
