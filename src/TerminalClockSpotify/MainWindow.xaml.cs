@@ -209,6 +209,8 @@ public partial class MainWindow : Window
         CompleteDrag();
     }
 
+    private void AlbumArtFrame_Click(object sender, RoutedEventArgs e) => _ = ControlAsync(MediaAction.Toggle);
+
     private void AlbumArtFrame_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         _isAlbumArtPressed = true;

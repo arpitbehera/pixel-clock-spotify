@@ -119,14 +119,21 @@
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
 
-          <Border x:Name="AlbumArtFrame"
+          <Button x:Name="AlbumArtFrame"
                   Grid.Column="0"
                   Width="120"
                   Height="120"
-                  BorderBrush="{DynamicResource PrimaryGreenBrush}"
-                  BorderThickness="2"
-                  Background="#111111"
-                  MouseLeftButtonDown="AlbumArtFrame_MouseLeftButtonDown">
+                  Focusable="False"
+                  AutomationProperties.Name="Play or pause displayed media"
+                  PreviewMouseLeftButtonDown="AlbumArtFrame_MouseLeftButtonDown"
+                  Click="AlbumArtFrame_Click">
+            <Button.Template>
+              <ControlTemplate TargetType="Button">
+                <Border BorderBrush="{DynamicResource PrimaryGreenBrush}" BorderThickness="2" Background="#111111">
+                  <ContentPresenter />
+                </Border>
+              </ControlTemplate>
+            </Button.Template>
             <Grid>
               <Grid>
                 <Grid.Style>
@@ -158,7 +165,7 @@
                      RenderOptions.BitmapScalingMode="NearestNeighbor"
                      SnapsToDevicePixels="True" />
             </Grid>
-          </Border>
+          </Button>
 
           <Grid Grid.Column="2" VerticalAlignment="Center">
             <Grid.RowDefinitions>
