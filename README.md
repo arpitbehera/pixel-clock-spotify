@@ -21,7 +21,7 @@ The original Spotify-only applet measured about 0.4% CPU idle, below 1% active, 
 
 ## Install
 
-From PowerShell in this checkout, use a .NET SDK that can build .NET 8 and the matching .NET 8 Desktop Runtime. This command installs the applet and its startup shortcut.
+Use a .NET SDK that can build .NET 8 and the matching .NET 8 Desktop Runtime. If you are updating a running copy, choose **Exit** from its context menu first. In PowerShell, run the installer from this checkout to install the applet and its startup shortcut.
 
 ```powershell
 .\scripts\install.ps1
