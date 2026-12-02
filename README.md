@@ -45,6 +45,10 @@ Remove **Pixel Clock Media** in each browser's extensions UI. Run `.\scripts\uni
 
 User config is created at `%APPDATA%\TerminalClockSpotify\appsettings.json`. Runtime state (display and dock position) lives alongside it in `state.json`. Logs go to `%LOCALAPPDATA%\TerminalClockSpotify\logs\app.log`.
 
+Launch the applet and browsers normally under the same Windows account. The per-user pipe requires the same elevation level on both ends. [Windows pipe options](https://learn.microsoft.com/dotnet/api/System.IO.Pipes.PipeOptions)
+
+If the clock stays idle during browser playback, check that the extension is enabled for that site in the profile playing the media, then reload the tab. The extension console reports native messaging errors. Open its service worker from `chrome://extensions` or choose **Inspect** in Firefox’s `about:debugging`. Rerunning the browser install script refreshes the host files and registration.
+
 ## Playback selection
 
 When more than one source plays, the order is **Spotify → YouTube → YouTube Music → SoundCloud → zig~zag**. Within a platform, the last session to start or resume wins. Switching browser focus leaves the selection alone. When all sources pause or close, the applet returns to the clock and idle placeholder.
@@ -73,7 +77,7 @@ Edit `%APPDATA%\TerminalClockSpotify\appsettings.json`, then reload from the rig
 | `opacity` | `0.8` | Window opacity, `0.0`–`1.0`. |
 | `clockUpdateIntervalMs` | `1000` | Clock refresh interval. |
 | `mediaUpdateIntervalMs` | `5000` | Interval for reconciling Windows media sessions alongside event-driven updates. |
-| `spotifySourceAppIdContains` | `["Spotify"]` | Substrings used to pick the Spotify media session. |
+| `spotifySourceAppIdContains` | `["Spotify"]` | Substrings for the **desktop** Spotify application ID. Keep these specific to Spotify. The extension identifies browser players by site. |
 
 ## Build & Test
 

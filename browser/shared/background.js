@@ -13,6 +13,14 @@
 
   let resumeId = null;
   let pausedRetryUsed = false;
+  let lastHostError = '';
+
+  function reportHostError(message) {
+    if (message && message !== lastHostError) {
+      console.warn('Pixel Clock native messaging:', message);
+      lastHostError = message;
+    }
+  }
 
   function anyPlaying() {
     for (const { state } of sessions.values()) if (state.playing) return true;
@@ -74,15 +82,17 @@
     let port;
     try {
       port = runtime.connectNative('org.pixelclock.media');
-    } catch {
+    } catch (error) {
+      reportHostError(error.message);
       reconnect();
       return;
     }
     native = port;
     const started = Date.now();
     port.onDisconnect.addListener(() => {
-      void runtime.lastError;
+      const reason = runtime.lastError?.message ?? port.error?.message;
       if (port !== native) return;
+      reportHostError(reason);
       native = null;
       if (Date.now() - started > 10000) delay = 1000;
       reconnect();
