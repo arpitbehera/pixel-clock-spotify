@@ -1,108 +1,85 @@
-using Windows.Storage.Streams;
-using Windows.Media.Control;
-using TerminalClockSpotify.Logging;
+using TerminalClockSpotify.Art;
 
 namespace TerminalClockSpotify.Media;
 
-public sealed class WindowsMediaSessionService(RollingFileLogger logger) : IMediaSessionService
+public sealed class WindowsMediaSessionService : IMediaSessionService
 {
-    private readonly HashSet<string> _loggedThumbnailReadFailures = [];
-    private GlobalSystemMediaTransportControlsSessionManager? _manager;
+    private readonly SpotifySessions _spotify;
+    private readonly BrowserSessions _browser = new();
+    private readonly BrowserPipeServer _pipe = new();
+    private readonly BrowserArtwork _artwork = new();
+    private bool _disposed;
 
-    public async Task<NowPlayingState> GetNowPlayingAsync(IReadOnlyList<string> spotifyTokens, CancellationToken cancellationToken)
+    public WindowsMediaSessionService()
     {
-        var selected = await SelectSessionAsync(spotifyTokens, cancellationToken);
-        if (selected is null)
-            return NowPlayingState.Idle("NO SPOTIFY SESSION");
-
-        var (session, playbackKind) = selected.Value;
-        var media = await session.TryGetMediaPropertiesAsync();
-        var timeline = session.GetTimelineProperties();
-        var position = TimelinePositionNormalizer.Normalize(
-            timeline.Position,
-            timeline.EndTime,
-            playbackKind,
-            timeline.LastUpdatedTime,
-            DateTimeOffset.UtcNow);
-        var title = string.IsNullOrWhiteSpace(media.Title) ? "UNKNOWN TRACK" : media.Title;
-        var trackIdentity = $"{session.SourceAppUserModelId}|{title}|{media.Artist}|{media.AlbumTitle}";
-        var thumbnailBytes = await ReadThumbnailBytesAsync(media.Thumbnail, trackIdentity);
-
-        return new NowPlayingState(
-            "NOW PLAYING ON SPOTIFY",
-            title,
-            media.Artist ?? string.Empty,
-            media.AlbumTitle ?? string.Empty,
-            position,
-            timeline.EndTime,
-            playbackKind,
-            thumbnailBytes);
+        _spotify = new SpotifySessions(Notify);
+        _pipe.MessageReceived += Receive;
+        _pipe.Disconnected += Disconnect;
+        _artwork.Changed += Notify;
+        _pipe.Start();
     }
 
-    public async Task<bool> TogglePlayPauseAsync(IReadOnlyList<string> spotifyTokens, CancellationToken cancellationToken)
+    public event Action? Changed;
+
+    public async Task<NowPlayingState> GetNowPlayingAsync(IReadOnlyList<string> spotifyTokens, CancellationToken token)
     {
-        var selected = await SelectSessionAsync(spotifyTokens, cancellationToken);
-        return selected is not null && await selected.Value.Session.TryTogglePlayPauseAsync();
-    }
-
-    private async Task<(GlobalSystemMediaTransportControlsSession Session, MediaPlaybackKind PlaybackKind)?> SelectSessionAsync(
-        IReadOnlyList<string> spotifyTokens,
-        CancellationToken cancellationToken)
-    {
-        // Request the session manager once and reuse it. Calling RequestAsync on every
-        // poll leaks WinRT manager objects and their system session-change subscriptions,
-        // driving the slow RAM climb over long runs. Polls are serialized upstream
-        // (SerializedMediaPollCoordinator), so lazy init needs no extra locking.
-        var manager = _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var managerSessions = manager.GetSessions().ToArray();
-        var candidates = managerSessions
-            .Select(session => new MediaSessionCandidate(
-                session.SourceAppUserModelId,
-                string.Empty,
-                MapPlayback(session.GetPlaybackInfo().PlaybackStatus),
-                DateTimeOffset.UtcNow))
-            .ToArray();
-        var selected = MediaSessionSelector.Select(candidates, spotifyTokens);
-        if (selected is null)
-            return null;
-
-        var index = Array.IndexOf(candidates, selected);
-        return (managerSessions[index], selected.PlaybackKind);
-    }
-
-    private async Task<byte[]?> ReadThumbnailBytesAsync(IRandomAccessStreamReference? thumbnail, string trackIdentity)
-    {
-        if (thumbnail is null)
-            return null;
-
-        try
+        var native = await _spotify.BestPlayingAsync(spotifyTokens, token);
+        token.ThrowIfCancellationRequested();
+        var web = _browser.BestPlaying();
+        if (native != null && MediaSessionSelector.Prefer(web?.Candidate, native.Value.Candidate) == native.Value.Candidate)
         {
-            using var stream = await thumbnail.OpenReadAsync();
-            if (stream.Size > int.MaxValue)
-                throw new InvalidOperationException("Media thumbnail exceeds the supported size.");
-
-            using var reader = new DataReader(stream.GetInputStreamAt(0));
-            var bytes = new byte[(int)stream.Size];
-            await reader.LoadAsync((uint)bytes.Length);
-            reader.ReadBytes(bytes);
-            return bytes;
+            var snapshot = await native.Value.Player.SnapshotAsync(token);
+            if (snapshot != null)
+            {
+                _artwork.Select("");
+                return snapshot;
+            }
+            web = _browser.BestPlaying();
         }
-        catch (Exception exception)
-        {
-            if (_loggedThumbnailReadFailures.Add(trackIdentity))
-                logger.Warn($"Failed to read media thumbnail for {trackIdentity}: {exception.Message}");
-            return null;
-        }
+        var bytes = _artwork.Select(web?.Artwork ?? "");
+        return web?.Snapshot(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), bytes) ?? NowPlayingState.Idle();
     }
 
-    private static MediaPlaybackKind MapPlayback(GlobalSystemMediaTransportControlsSessionPlaybackStatus status) =>
-        status switch
+    public async Task<bool> ControlAsync(MediaTarget target, MediaAction action, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_disposed) return false;
+        if (target.Connection == null)
         {
-            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing => MediaPlaybackKind.Playing,
-            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused => MediaPlaybackKind.Paused,
-            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped => MediaPlaybackKind.Stopped,
-            _ => MediaPlaybackKind.Unknown
-        };
+            var player = _spotify.Find(target);
+            return player != null && action is MediaAction.Toggle or MediaAction.Resume &&
+                await player.ToggleAsync(action == MediaAction.Resume, token);
+        }
+        if (action == MediaAction.Resume)
+        {
+            var current = _browser.ResumeRoute(target);
+            if (current?.Connection == null) return false;
+            target = current;
+        }
+        var command = _browser.Command(target, action);
+        return command != null && await _pipe.SendAsync(target.Connection, command, token);
+    }
+
+    private void Receive(string connection, string json)
+    {
+        if (_browser.Receive(connection, json, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())) Notify();
+    }
+
+    private void Disconnect(string connection)
+    {
+        if (_browser.Disconnect(connection)) Notify();
+    }
+
+    private void Notify() => Changed?.Invoke();
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _pipe.MessageReceived -= Receive;
+        _pipe.Disconnected -= Disconnect;
+        _artwork.Changed -= Notify;
+        _pipe.Dispose();
+        _artwork.Dispose();
+        _spotify.Dispose();
+    }
 }

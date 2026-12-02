@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -30,6 +31,8 @@ public partial class MainWindow : Window
     private DispatcherTimer? _lightweightTimer;
     private DispatcherTimer? _mediaTimer;
     private SurroundingWindowLayoutService? _surroundingWindowLayoutService;
+    private int _refreshQueued;
+    private MediaTarget? _pressedTarget;
     private bool _isDragging;
     private bool _isAlbumArtPressed;
     private System.Windows.Point _dragOffset;
@@ -62,6 +65,7 @@ public partial class MainWindow : Window
         Loaded += (_, _) =>
         {
             ApplyInitialPlacement();
+            _viewModel.MediaChanged += OnMediaChanged;
             StartTimers();
         };
         Closed += (_, _) =>
@@ -69,6 +73,8 @@ public partial class MainWindow : Window
             StopTimers();
             _surroundingWindowLayoutService?.Dispose();
             _shutdown.Cancel();
+            _viewModel.MediaChanged -= OnMediaChanged;
+            _viewModel.Dispose();
         };
         ProgressTrack.SizeChanged += (_, _) => _viewModel.SetProgressTrackWidth(ProgressTrack.ActualWidth);
 
@@ -101,6 +107,16 @@ public partial class MainWindow : Window
         _mediaTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(_config.MediaUpdateIntervalMs) };
         _mediaTimer.Tick += (_, _) => _ = _mediaPollCoordinator.RequestAsync();
         _mediaTimer.Start();
+    }
+
+    private void OnMediaChanged()
+    {
+        if (_shutdown.IsCancellationRequested || Interlocked.Exchange(ref _refreshQueued, 1) != 0) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            Interlocked.Exchange(ref _refreshQueued, 0);
+            if (!_shutdown.IsCancellationRequested) _ = _mediaPollCoordinator.RequestAsync();
+        }, DispatcherPriority.Background);
     }
 
     private void StopTimers()
@@ -181,8 +197,8 @@ public partial class MainWindow : Window
         {
             _isAlbumArtPressed = false;
             ReleaseMouseCapture();
-            if (AlbumArtFrame.IsMouseOver)
-                _ = TogglePlayPauseAsync();
+            if (AlbumArtFrame.IsMouseOver && _pressedTarget == _viewModel.DisplayedTarget)
+                _ = ControlAsync(MediaAction.Toggle);
             e.Handled = true;
             return;
         }
@@ -193,9 +209,12 @@ public partial class MainWindow : Window
         CompleteDrag();
     }
 
+    private void AlbumArtFrame_Click(object sender, RoutedEventArgs e) => _ = ControlAsync(MediaAction.Toggle);
+
     private void AlbumArtFrame_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         _isAlbumArtPressed = true;
+        _pressedTarget = _viewModel.DisplayedTarget;
         _albumArtPressPoint = e.GetPosition(this);
         _dragOffset = _albumArtPressPoint;
         CaptureMouse();
@@ -223,27 +242,39 @@ public partial class MainWindow : Window
         _stateStore.Save(new PersistedAppState(snapped.DisplayDeviceName, snapped.DockPosition));
     }
 
-    private async Task TogglePlayPauseAsync()
+    private void MediaButton_PreviewDown(object sender, MouseButtonEventArgs e) =>
+        _pressedTarget = _viewModel.DisplayedTarget;
+
+    private void MediaButton_PreviewUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_pressedTarget == _viewModel.DisplayedTarget) return;
+        e.Handled = true;
+        ((Button)sender).ReleaseMouseCapture();
+    }
+
+    private void Explore_Click(object sender, RoutedEventArgs e) => _ = ControlAsync(MediaAction.Random);
+    private void Next_Click(object sender, RoutedEventArgs e) => _ = ControlAsync(MediaAction.Next);
+
+    private async Task ControlAsync(MediaAction action)
     {
         try
         {
-            if (await _viewModel.TogglePlayPauseAsync(_shutdown.Token))
+            if (!_config.ClickThrough && await _viewModel.ControlAsync(action, _shutdown.Token))
                 await _mediaPollCoordinator.RequestAsync();
-            else
-                _logger.Warn("Spotify play/pause toggle was unavailable.");
         }
         catch (OperationCanceledException)
         {
         }
         catch (Exception exception)
         {
-            _logger.Error("Failed to toggle Spotify play/pause", exception);
+            _logger.Error("Media command failed", exception);
         }
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e)
     {
         _config = _configLoader.Load();
+        _viewModel.UpdateSpotifyTokens(_config.SpotifySourceAppIdContains);
         ApplyVisualSettings();
         ApplyWindowStyles();
         ApplyInitialPlacement();

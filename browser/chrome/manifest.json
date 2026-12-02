@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "Pixel Clock Media",
+  "version": "1.0.0",
+  "description": "Show playback from supported music sites on the local Pixel Clock applet.",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApdPAKplneZg7FpMQ9dVu/rapmUkdA0VOKsRWV2fbpVzHDc7VTHjPTTLHtzlsxaIHaVIhnDFEr+sqQJgx2ZIU1iefLFhW5LlA0yqwAmLpaETxfEbpz+JBEpOe80MMXuuvVkIsL2CFf3eTb3il1N9iv0vn/N5DrRwtwtlLqvYMCDyNs4AN8fvNYhdpw4Cmrd37AF3THt7qUrk5EzuCpD2kcYPg7Ltk0NZ0c/p0KQ8+VDEt5BejvdsoXZUfazvzZWRWYUC4DFrM6Q/1Cz7iNY8ar4mcGolo+q+dg6sQg4fciyufc+nQ7ZwlCm1aqkXnvFZ6vsKNSx8pTyAPrdQk7r65dQIDAQAB",
+  "minimum_chrome_version": "111",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://youtube.com/*",
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*",
+        "https://soundcloud.com/*",
+        "https://www.soundcloud.com/*",
+        "https://m.soundcloud.com/*",
+        "https://zig-zag.fm/*",
+        "https://www.zig-zag.fm/*",
+        "https://open.spotify.com/*"
+      ],
+      "js": [
+        "page-media.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://youtube.com/*",
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*",
+        "https://soundcloud.com/*",
+        "https://www.soundcloud.com/*",
+        "https://m.soundcloud.com/*",
+        "https://zig-zag.fm/*",
+        "https://www.zig-zag.fm/*",
+        "https://open.spotify.com/*"
+      ],
+      "js": [
+        "player.js",
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

@@ -19,6 +19,36 @@
     <SolidColorBrush x:Key="DimGreenBrush" Color="#5f8f4d" />
     <SolidColorBrush x:Key="SecondaryTextBrush" Color="#d7d7d7" />
     <SolidColorBrush x:Key="ProgressTrackBrush" Color="#4a4a4a" />
+    <BooleanToVisibilityConverter x:Key="VisibilityFor" />
+    <Style x:Key="MediaButton" TargetType="Button">
+      <EventSetter Event="PreviewMouseLeftButtonDown" Handler="MediaButton_PreviewDown" />
+      <EventSetter Event="PreviewMouseLeftButtonUp" Handler="MediaButton_PreviewUp" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="FontFamily" Value="./Assets/Fonts/#Silkscreen, Consolas" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryGreenBrush}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="ButtonBorder" Background="{DynamicResource BackgroundBrush}"
+                    BorderBrush="{DynamicResource DimGreenBrush}" BorderThickness="1" Padding="4,0">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{DynamicResource PrimaryGreenBrush}" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="ButtonBorder" Property="Background" Value="{DynamicResource ProgressTrackBrush}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.45" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
   <Window.ContextMenu>
     <ContextMenu>
@@ -89,14 +119,21 @@
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
 
-          <Border x:Name="AlbumArtFrame"
+          <Button x:Name="AlbumArtFrame"
                   Grid.Column="0"
                   Width="120"
                   Height="120"
-                  BorderBrush="{DynamicResource PrimaryGreenBrush}"
-                  BorderThickness="2"
-                  Background="#111111"
-                  MouseLeftButtonDown="AlbumArtFrame_MouseLeftButtonDown">
+                  Focusable="False"
+                  AutomationProperties.Name="Play or pause displayed media"
+                  PreviewMouseLeftButtonDown="AlbumArtFrame_MouseLeftButtonDown"
+                  Click="AlbumArtFrame_Click">
+            <Button.Template>
+              <ControlTemplate TargetType="Button">
+                <Border BorderBrush="{DynamicResource PrimaryGreenBrush}" BorderThickness="2" Background="#111111">
+                  <ContentPresenter />
+                </Border>
+              </ControlTemplate>
+            </Button.Template>
             <Grid>
               <Grid>
                 <Grid.Style>
@@ -128,7 +165,7 @@
                      RenderOptions.BitmapScalingMode="NearestNeighbor"
                      SnapsToDevicePixels="True" />
             </Grid>
-          </Border>
+          </Button>
 
           <Grid Grid.Column="2" VerticalAlignment="Center">
             <Grid.RowDefinitions>
@@ -173,12 +210,24 @@
           </Grid>
 
           <Grid Grid.Row="1" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <TextBlock Text="{Binding ElapsedText}"
                        Foreground="{DynamicResource SecondaryTextBrush}"
                        FontFamily="./Assets/Fonts/#Silkscreen, Consolas"
                        FontSize="14"
                        HorizontalAlignment="Left" />
-            <TextBlock Text="{Binding DurationText}"
+            <Viewbox Grid.Column="1" HorizontalAlignment="Center" Margin="4,0"
+                     StretchDirection="DownOnly" Visibility="{Binding ShowZigZagControls, Converter={StaticResource VisibilityFor}}">
+              <StackPanel Orientation="Horizontal">
+                <Button Content="Explore Random" IsEnabled="{Binding CanExplore}" Style="{StaticResource MediaButton}" Click="Explore_Click" />
+                <Button Content="Next" IsEnabled="{Binding CanNext}" Margin="5,0,0,0" Style="{StaticResource MediaButton}" Click="Next_Click" />
+              </StackPanel>
+            </Viewbox>
+            <TextBlock Grid.Column="2" Text="{Binding DurationText}"
                        Foreground="{DynamicResource SecondaryTextBrush}"
                        FontFamily="./Assets/Fonts/#Silkscreen, Consolas"
                        FontSize="14"

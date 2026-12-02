@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\TerminalClockSpotify\TerminalClockSpotify.csproj" />
+    <ProjectReference Include="..\..\tools\BrowserMediaHost\BrowserMediaHost.csproj" />
   </ItemGroup>
 
 </Project>

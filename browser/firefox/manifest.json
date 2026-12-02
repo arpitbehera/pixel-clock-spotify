@@ -1,0 +1,67 @@
+{
+  "manifest_version": 3,
+  "name": "Pixel Clock Media",
+  "version": "1.0.0",
+  "description": "Show playback from supported music sites on the local Pixel Clock applet.",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "media@pixelclock.local",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "browsingActivity",
+          "websiteActivity",
+          "websiteContent"
+        ]
+      }
+    }
+  },
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://youtube.com/*",
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*",
+        "https://soundcloud.com/*",
+        "https://www.soundcloud.com/*",
+        "https://m.soundcloud.com/*",
+        "https://zig-zag.fm/*",
+        "https://www.zig-zag.fm/*",
+        "https://open.spotify.com/*"
+      ],
+      "js": [
+        "page-media.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://youtube.com/*",
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*",
+        "https://soundcloud.com/*",
+        "https://www.soundcloud.com/*",
+        "https://m.soundcloud.com/*",
+        "https://zig-zag.fm/*",
+        "https://www.zig-zag.fm/*",
+        "https://open.spotify.com/*"
+      ],
+      "js": [
+        "player.js",
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}
