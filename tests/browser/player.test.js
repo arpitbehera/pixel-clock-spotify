@@ -131,3 +131,14 @@ test('YouTube transformed jpg URLs may serve AVIF despite a declared JPEG MIME t
   session.metadata.artwork = [{ src: 'https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg?sqp=transform', type: 'image/jpeg' }];
   assert.equal(player.read({}, 1200).artwork, 'https://i.ytimg.com/vi/jNQXAC9IVRw/mqdefault.jpg');
 });
+
+test('a stale YouTube Music playback flag cannot promote an empty or failed video', () => {
+  const { player, media, session } = page('music.youtube.com');
+  session.playbackState = 'playing';
+  const video = { paused: true, ended: false, readyState: 0, currentTime: 0, playbackRate: 1 };
+  media.push(video);
+  assert.equal(player.read({}, 2000).playing, false);
+
+  Object.assign(video, { paused: false, readyState: 4, error: { code: 3 } });
+  assert.equal(player.read({}, 2000), null);
+});

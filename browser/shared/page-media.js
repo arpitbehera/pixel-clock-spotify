@@ -17,7 +17,7 @@
       const audio = detached && !detached.isConnected ? detached : null;
       const sample = audio && {
         playing: !audio.paused && !audio.ended && audio.readyState >= 2,
-        ended: audio.ended, duration: audio.duration, position: audio.currentTime,
+        ended: audio.ended || !!audio.error, duration: audio.duration, position: audio.currentTime,
         rate: audio.playbackRate, at: Date.now()
       };
       document.dispatchEvent(new CustomEvent('pixelclock-media-state', {
@@ -81,7 +81,7 @@
         detachedListeners?.abort();
         detached = this;
         detachedListeners = new AbortController();
-        for (const type of ['playing', 'pause', 'ended', 'emptied', 'seeked', 'durationchange', 'ratechange']) {
+        for (const type of ['playing', 'pause', 'ended', 'emptied', 'error', 'waiting', 'seeked', 'durationchange', 'ratechange']) {
           this.addEventListener(type, publish, { signal: detachedListeners.signal });
         }
       }

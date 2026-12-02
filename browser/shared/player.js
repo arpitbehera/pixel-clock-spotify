@@ -37,7 +37,11 @@ const PixelClockPlayer = (() => {
       if ((spotify || soundCloud) && item.localName === 'video' && (item.loop || item.muted)) return false;
       return !item.closest?.('ytd-video-preview, ytd-moving-thumbnail-renderer, #inline-preview-player');
     });
-    return candidates.find(item => !item.paused && !item.ended) ?? candidates.find(item => item.readyState > 0);
+    const active = candidates.find(item => !item.paused && !item.ended && !item.error && item.readyState >= 2);
+    if (active) return active;
+    const current = candidates.find(item => item.readyState > 0 || !item.paused);
+    // A YouTube player can publish "playing" while its actual video is still empty.
+    return current ?? (soundCloud || spotify ? undefined : candidates[0]);
   }
 
   function youtubeThumbnail() {
@@ -136,8 +140,9 @@ const PixelClockPlayer = (() => {
     if (zig && (session?.playbackState === 'none' || [-1, 0, 5].includes(youtubeState))) return null;
     const domMedia = activeMedia();
     const detached = zig ? null : bridge.detached;
-    const media = detached?.playing && (domMedia?.paused || domMedia?.ended) ? null : domMedia;
-    if (media?.ended || (!media && detached?.ended)) return null;
+    const media = detached?.playing && (domMedia?.paused || domMedia?.ended || domMedia?.error || domMedia?.readyState < 2)
+      ? null : domMedia;
+    if (media?.ended || media?.error || (!media && detached?.ended)) return null;
     let playing;
     if (media) playing = !media.paused && media.readyState >= 2;
     else if (detached) playing = detached.playing === true;

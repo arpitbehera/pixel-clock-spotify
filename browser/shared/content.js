@@ -168,7 +168,7 @@
       schedule();
     } catch { /* Ignore malformed page data. */ }
   });
-  for (const type of ['playing', 'pause', 'ended', 'emptied', 'seeked', 'durationchange', 'ratechange',
+  for (const type of ['playing', 'pause', 'ended', 'emptied', 'error', 'waiting', 'seeked', 'durationchange', 'ratechange',
     'loadedmetadata', 'DOMContentLoaded', 'visibilitychange', 'yt-navigate-finish']) {
     document.addEventListener(type, schedule, true);
   }
