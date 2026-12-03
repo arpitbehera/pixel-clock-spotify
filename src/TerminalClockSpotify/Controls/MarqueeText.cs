@@ -8,7 +8,6 @@ namespace TerminalClockSpotify.Controls;
 public sealed class MarqueeText : Decorator
 {
     private const double DipsPerSecond = 24;
-    private static readonly TimeSpan ReadingPause = TimeSpan.FromSeconds(2);
 
     public static readonly DependencyProperty TextProperty = DependencyProperty.Register(
         nameof(Text), typeof(string), typeof(MarqueeText),
@@ -64,8 +63,7 @@ public sealed class MarqueeText : Decorator
     private void UpdateScroll(double viewportWidth)
     {
         double textWidth = _label.DesiredSize.Width;
-        double overflow = textWidth - viewportWidth;
-        if (!IsLoaded || !IsVisible || IsScrollPaused || viewportWidth <= 0 || overflow <= 0)
+        if (!IsLoaded || !IsVisible || IsScrollPaused || viewportWidth <= 0 || textWidth <= viewportWidth)
         {
             StopScroll();
             return;
@@ -77,15 +75,15 @@ public sealed class MarqueeText : Decorator
         _scrollingText = Text;
         _lastViewportWidth = viewportWidth;
         _lastTextWidth = textWidth;
-        var scrollEnd = ReadingPause + TimeSpan.FromSeconds(overflow / DipsPerSecond);
-        var animation = new DoubleAnimationUsingKeyFrames
+        var animation = new DoubleAnimation
         {
-            Duration = new Duration(scrollEnd + ReadingPause),
+            From = viewportWidth,
+            To = -textWidth,
+            Duration = TimeSpan.FromSeconds((viewportWidth + textWidth) / DipsPerSecond),
+            // Start the first pass with the text already at the left edge.
+            BeginTime = TimeSpan.FromSeconds(-viewportWidth / DipsPerSecond),
             RepeatBehavior = RepeatBehavior.Forever
         };
-        animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
-        animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(ReadingPause)));
-        animation.KeyFrames.Add(new LinearDoubleKeyFrame(-overflow, KeyTime.FromTimeSpan(scrollEnd)));
         Timeline.SetDesiredFrameRate(animation, 30);
         _offset.BeginAnimation(TranslateTransform.XProperty, animation);
     }

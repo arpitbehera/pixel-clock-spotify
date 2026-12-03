@@ -8,7 +8,7 @@ A lightweight Windows 10/11 **ambient desktop applet** showing a retro pixel-ter
 
 ## Features
 
-- **Pixel-terminal clock** updated once per second in Dico, the pixel typeface used by zig~zag. Long titles, artists and albums scroll at 24 device-independent pixels per second with a two-second hold at each end. Text that fits stays still.
+- **Pixel-terminal clock** updated once per second in Dico, the pixel typeface used by zig~zag. Long titles, artists and albums scroll at 24 device-independent pixels per second. As the last character clears the left edge, the first re-enters from the right. Text that fits stays still.
 - **Now playing** shows the title, artist or channel, album, artwork and playback progress from desktop Spotify and supported browser players. Chrome and Firefox support Spotify Web Player, YouTube, YouTube Music, SoundCloud and zig~zag through the optional Pixel Clock Media extension.
 - **Pixel-art album art** rendered as a sharp, cached `32x32` thumbnail with nearest-neighbor scaling.
 - **Ambient by design** — no taskbar button, no Alt-Tab, never takes focus on launch.
