@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace TerminalClockSpotify.Media;
 
 public sealed record BrowserSession(MediaCandidate Candidate, string Title, string Artist, string Album,
-    string Artwork, double Position, double Duration, double Rate, long ObservedAt, bool CanRandom, bool CanNext)
+    string Artwork, double Position, double Duration, double Rate, long ObservedAt, bool CanRandom, bool CanNext,
+    bool CanPrevious = false)
 {
     public NowPlayingState Snapshot(long now, byte[]? artwork)
     {
@@ -11,7 +12,7 @@ public sealed record BrowserSession(MediaCandidate Candidate, string Title, stri
         var position = Duration > 0 ? Math.Clamp(Position + elapsed, 0, Duration) : Position > 0 ? Position + elapsed : 0;
         return new(NowPlayingState.SourceHeader(Candidate.Target.Platform, Candidate.Playback), Title.Length == 0 ? "UNKNOWN TRACK" : Title, Artist, Album,
             TimeSpan.FromSeconds(position), TimeSpan.FromSeconds(Duration),
-            Candidate.Playback, artwork, Candidate.Target, Rate, CanRandom, CanNext);
+            Candidate.Playback, artwork, Candidate.Target, Rate, CanRandom, CanNext, CanPrevious);
     }
 }
 
@@ -46,10 +47,13 @@ public sealed class BrowserSessions
                 activated = old.Candidate.ActivatedAt;
             var target = new MediaTarget(connection, id, platform);
             var candidate = new MediaCandidate(target, playing ? MediaPlaybackKind.Playing : MediaPlaybackKind.Paused, activated);
+            // Older extensions omit canPrevious and accept navigation only during playback.
+            var canNavigate = playing || update.CanPrevious.HasValue;
             var state = new BrowserSession(candidate, Text(update.Title), Text(update.Artist), Text(update.Album),
                 Text(update.Artwork, 4096), Seconds(update.Position), Seconds(update.Duration),
                 update.Rate is >= 0 and <= 16 ? update.Rate.Value : 1, Math.Clamp(update.ObservedAt ?? now, 0, now),
-                update.CanRandom ?? true, update.CanNext ?? true);
+                canNavigate && (update.CanRandom ?? playing), canNavigate && (update.CanNext ?? playing),
+                update.CanPrevious == true);
             if (!playing && old != null && old.Candidate.Target == target && (state.Title.Length == 0 || state.Title == old.Title))
             {
                 // A player can clear optional metadata or its timeline as it pauses.
@@ -117,19 +121,21 @@ public sealed class BrowserSessions
         }
     }
 
-    public string? Command(MediaTarget target, MediaAction action)
+    public string? Command(MediaTarget target, MediaAction action, MediaPlaybackKind? expectedPlayback = null)
     {
         lock (_gate)
         {
             if (target.Connection == null || !_sessions.TryGetValue((target.Connection, target.Id), out var session) ||
-                session.Candidate.Target != target) return null;
+                session.Candidate.Target != target ||
+                (expectedPlayback.HasValue && session.Candidate.Playback != expectedPlayback.Value)) return null;
 
             var playing = session.Candidate.Playback == MediaPlaybackKind.Playing;
-            var zig = target.Platform == MediaPlatform.ZigZag && playing;
+            var zig = target.Platform == MediaPlatform.ZigZag;
             var name = action switch
             {
                 MediaAction.Toggle when playing => "toggle",
                 MediaAction.Resume when !playing => "toggle",
+                MediaAction.Previous when zig && session.CanPrevious => "previous",
                 MediaAction.Random when zig && session.CanRandom => "random",
                 MediaAction.Next when zig && session.CanNext => "next",
                 _ => null
@@ -155,5 +161,5 @@ public sealed class BrowserSessions
 
     private sealed record Update(string? Type, string? Id, string? Host, bool? Playing,
         string? Title, string? Artist, string? Album, string? Artwork, double? Position,
-        double? Duration, double? Rate, long? ObservedAt, long? ActivatedAt, bool? CanRandom, bool? CanNext);
+        double? Duration, double? Rate, long? ObservedAt, long? ActivatedAt, bool? CanRandom, bool? CanNext, bool? CanPrevious);
 }

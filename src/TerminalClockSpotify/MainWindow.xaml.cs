@@ -252,6 +252,7 @@ public partial class MainWindow : Window
         ((Button)sender).ReleaseMouseCapture();
     }
 
+    private void Previous_Click(object sender, RoutedEventArgs e) => _ = ControlAsync(MediaAction.Previous);
     private void Explore_Click(object sender, RoutedEventArgs e) => _ = ControlAsync(MediaAction.Random);
     private void Next_Click(object sender, RoutedEventArgs e) => _ = ControlAsync(MediaAction.Next);
 

@@ -19,7 +19,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private MediaPlaybackKind _playbackKind;
     private double _rate = 1;
     private bool _showZigZagControls;
-    private bool _canExplore, _canNext;
+    private bool _canPrevious, _canExplore, _canNext;
     private byte[]? _lastThumbnail;
     private double _progressTrackWidth;
     private string _clockText = ClockFormatter.Format(DateTimeOffset.Now);
@@ -56,6 +56,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     public MediaTarget? DisplayedTarget { get; private set; }
+    public bool CanPrevious => _canPrevious;
     public bool CanExplore => _canExplore;
     public bool CanNext => _canNext;
     public bool ShowZigZagControls => _showZigZagControls;
@@ -87,8 +88,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var active = state.PlaybackKind is MediaPlaybackKind.Playing or MediaPlaybackKind.Paused;
         DisplayedTarget = active ? state.Target : null;
         Set(ref _showZigZagControls, DisplayedTarget?.Platform == MediaPlatform.ZigZag, nameof(ShowZigZagControls));
-        Set(ref _canExplore, ShowZigZagControls && state.PlaybackKind == MediaPlaybackKind.Playing && state.CanRandom, nameof(CanExplore));
-        Set(ref _canNext, ShowZigZagControls && state.PlaybackKind == MediaPlaybackKind.Playing && state.CanNext, nameof(CanNext));
+        Set(ref _canPrevious, ShowZigZagControls && state.CanPrevious, nameof(CanPrevious));
+        Set(ref _canExplore, ShowZigZagControls && state.CanRandom, nameof(CanExplore));
+        Set(ref _canNext, ShowZigZagControls && state.CanNext, nameof(CanNext));
         Set(ref _header, state.Header, nameof(Header));
         Set(ref _title, state.Title, nameof(Title));
         Set(ref _artist, state.Artist, nameof(Artist));
@@ -118,7 +120,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public Task<bool> ControlAsync(MediaAction action, CancellationToken cancellationToken)
     {
         var target = DisplayedTarget;
-        if (target == null || (action == MediaAction.Random && !CanExplore) || (action == MediaAction.Next && !CanNext))
+        if (target == null || (action == MediaAction.Previous && !CanPrevious) ||
+            (action == MediaAction.Random && !CanExplore) || (action == MediaAction.Next && !CanNext))
             return Task.FromResult(false);
 
         if (action == MediaAction.Toggle && _playbackKind == MediaPlaybackKind.Paused)

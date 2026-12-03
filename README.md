@@ -4,7 +4,7 @@ A lightweight Windows 10/11 **ambient desktop applet** showing a retro pixel-ter
 
 ## Preview
 
-![Terminal Clock Spotify at 18:21 with José Feliciano’s “Blame it on the Sun” paused on zig~zag at 0:24 of 4:30](docs/screenshots/applet-paused.png)
+![The applet at 12:03 with Ernie Agosto’s “Ni Pito Ni Flauta” paused on zig~zag at 0:26, with Previous, Explore and Next controls below the progress bar](docs/screenshots/applet-preview.png)
 
 ## Features
 
@@ -35,7 +35,7 @@ The same shortcut starts the clock at future sign-ins. From a WSL checkout on a 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w scripts/install.ps1)"
 ```
 
-If the shell runs as administrator, press **Win+R**, enter `shell:startup`, and open **TerminalClockSpotify** there. File Explorer launches the applet with the same privileges as your browsers.
+If you start the applet from an administrator shell under your own Windows account, it asks Explorer to open the clock at the desktop’s normal privilege level. Chrome and Firefox can then connect. Opening the applet again uses the existing instance.
 
 For a fresh install with browser playback, run `.\scripts\install.ps1 -BrowserMedia` and launch the shortcut as above. To add browser support to an existing installation of this version, run the following command.
 
@@ -45,7 +45,7 @@ For a fresh install with browser playback, run `.\scripts\install.ps1 -BrowserMe
 
 1. **Chrome 111 or later** — Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `%LOCALAPPDATA%\TerminalClockSpotify\browser\chrome`.
 2. **Firefox 140 or later** — Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and select `%LOCALAPPDATA%\TerminalClockSpotify\browser\firefox\manifest.json`. Repeat after restarting Firefox. Persistent installation in standard Firefox requires a Mozilla-signed extension. This local checkout supplies the unsigned source. [Firefox temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)
-3. On updates, reload **Pixel Clock Media** from each browser’s extension manager. Enable it and grant access to the supported sites in each profile that plays media, then reload open player tabs. Start playback and check that the clock shows the site and track. For the zig~zag app launched by `chrome_proxy.exe`, use its owning Chrome profile and reopen the app.
+3. On updates, reload **Pixel Clock Media** from each browser’s extension manager. Enable it and grant site access in each profile that plays media. An already-playing zig~zag tab reconnects when you enable the extension or grant site access. The installed zig~zag app uses its owning Chrome profile. Reload other supported player tabs, then check that the clock shows the playing site and track.
 
 On x64 Windows, the installer uses Native AOT for a smaller relay when Visual Studio 2022 or later has the C++ build tools. It uses the framework-dependent relay when those tools are absent or native publishing fails. Both builds support the same extensions.
 
@@ -57,7 +57,7 @@ User config is created at `%APPDATA%\TerminalClockSpotify\appsettings.json`. Run
 
 Launch the applet and browsers normally under the same Windows account. The per-user pipe requires the same elevation level on both ends. [Windows pipe options](https://learn.microsoft.com/dotnet/api/System.IO.Pipes.PipeOptions)
 
-If the clock stays idle during browser playback, exit the applet, open its sign-in shortcut from **Win+R** → `shell:startup`, and check that the extension is enabled for that site in the profile playing the media. Reload the player tab. The extension console reports native messaging errors. Open its service worker from `chrome://extensions` or choose **Inspect** in Firefox’s `about:debugging`. Rerunning the browser install script refreshes the host files and registration.
+If the clock stays idle or keeps showing a paused track from another source, check that **Pixel Clock Media** is enabled in the profile playing the music. For an open zig~zag player, check site access to its exact origin. For other supported players, reload the tab after updating the extension. To see relay errors, inspect the extension’s service worker from `chrome://extensions` or choose **Inspect** in Firefox’s `about:debugging`. If the relay reports **Access denied**, exit the clock and open its shortcut from **Win+R** → `shell:startup` while signed in as the browser user.
 
 ## Playback selection
 
@@ -68,7 +68,7 @@ When more than one source plays, the order is **Spotify → YouTube → YouTube 
 When **click-through mode is off**:
 
 - **Short click on album art** — pause the displayed session or resume it from the paused display. This also works after pausing in the player itself.
-- **Explore Random** and **Next** appear for the selected zig~zag session. They are enabled during playback when the site offers the action. Each triggers the corresponding control in that zig~zag document. A dimmed button means the site currently lacks that action, as on the guest home page.
+- **zig~zag navigation** mirrors the selected player. The double-left arrow goes back in your exploration history, the sailboat explores a random record, and the double-right arrow runs the site's current Next action. Each button is available whenever the corresponding site control is enabled, including while paused.
 - **Drag from album art** — move the applet; it snaps to the top-left or top-right corner of a display (a *dock position*).
 - **Right-click** — menu for always-on-top, open config, reload, and exit.
 

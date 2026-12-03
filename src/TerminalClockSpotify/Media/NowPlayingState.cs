@@ -4,7 +4,7 @@ public enum MediaPlaybackKind { Unknown, Playing, Paused, Stopped }
 
 // Values are in display priority order.
 public enum MediaPlatform { Spotify, YouTube, YouTubeMusic, SoundCloud, ZigZag }
-public enum MediaAction { Toggle, Resume, Random, Next }
+public enum MediaAction { Toggle, Resume, Random, Next, Previous }
 
 public sealed record MediaTarget(string? Connection, string Id, MediaPlatform Platform);
 public sealed record MediaCandidate(MediaTarget Target, MediaPlaybackKind Playback, long ActivatedAt);
@@ -21,7 +21,8 @@ public sealed record NowPlayingState(
     MediaTarget? Target = null,
     double Rate = 1,
     bool CanRandom = true,
-    bool CanNext = true)
+    bool CanNext = true,
+    bool CanPrevious = false)
 {
     public static string SourceHeader(MediaPlatform source, MediaPlaybackKind playback)
     {

@@ -1,5 +1,8 @@
 (() => {
   const runtime = (globalThis.browser ?? chrome).runtime;
+  const installed = Symbol.for('org.pixelclock.media.document');
+  if (globalThis[installed] === runtime) return;
+  const player = globalThis.PixelClockPlayer;
   const id = crypto.randomUUID();
   let last = null;
   let bridge = {};
@@ -59,12 +62,10 @@
         return;
       }
       if (command?.type !== 'command' || command.id !== id) return;
-      const current = PixelClockPlayer.read(bridge, Date.now());
+      const current = player.read(bridge, Date.now());
       if (!current || current.pending) return;
-      if (command.action === 'toggle' && typeof command.expectedPlaying === 'boolean' &&
-          command.expectedPlaying !== current.playing) return;
-      if (command.action !== 'toggle' && !current.playing) return;
-      PixelClockPlayer.control(command.action, current.playing);
+      if (command.expectedPlaying !== current.playing) return;
+      player.control(command.action, current.playing);
     });
     connection.onDisconnect.addListener(() => {
       void runtime.lastError;
@@ -79,9 +80,10 @@
   // DOM-only players may update their persistent controls without firing an
   // HTML media event. Watch the player region, and detach when its SPA replaces it.
   let waitingForRoot = false;
+  const zigControlAttributes = ['disabled', 'inert', 'hidden', 'aria-hidden', 'aria-disabled', 'class', 'style'];
   const observer = new MutationObserver(records => {
     if (!observedRoot) {
-      const selector = PixelClockPlayer.playerRoot;
+      const selector = player.playerRoot;
       for (const record of records) {
         for (const node of record.addedNodes) {
           if (node.nodeType === 1 && (node.matches(selector) || node.querySelector(selector))) {
@@ -90,15 +92,16 @@
           }
         }
       }
-    } else if (!observedRoot.isConnected || records.some(record => observedRoot.contains(record.target))) {
+    } else if (!observedRoot.isConnected || records.some(record =>
+      observedRoot.contains(record.target) || (record.type === 'attributes' && record.target.contains(observedRoot)))) {
       schedule();
     }
   });
 
   function watchControls(playing) {
-    const watch = PixelClockPlayer.zig || !navigator.mediaSession?.metadata || !bridge.timeline;
-    const root = watch ? document.querySelector(PixelClockPlayer.playerRoot) : null;
-    const waiting = watch && !root && (playing || PixelClockPlayer.soundCloud);
+    const watch = player.zig || !navigator.mediaSession?.metadata || !bridge.timeline;
+    const root = watch ? document.querySelector(player.playerRoot) : null;
+    const waiting = watch && !root && (playing || player.soundCloud || (player.zig && last !== null));
     if (root === observedRoot && waiting === waitingForRoot) return;
     observer.disconnect();
     observedRoot = root;
@@ -106,20 +109,23 @@
     if (waiting) observer.observe(document, { childList: true, subtree: true });
     if (!root) return;
     observer.observe(root, {
-      childList: true, subtree: true, characterData: !PixelClockPlayer.zig, attributes: true,
-      attributeFilter: PixelClockPlayer.zig ? ['disabled', 'inert', 'aria-hidden', 'aria-disabled', 'class']
-        : ['aria-label', 'title', 'src', 'aria-valuemax', 'aria-valuenow', ...(PixelClockPlayer.soundCloud ? ['class'] : [])]
+      childList: true, subtree: true, characterData: !player.zig, attributes: true,
+      attributeFilter: player.zig ? zigControlAttributes
+        : ['aria-label', 'title', 'src', 'aria-valuemax', 'aria-valuenow', ...(player.soundCloud ? ['class'] : [])]
     });
     // A childList watch on each ancestor catches replacement of the whole player
     // without subscribing to mutations in unrelated feeds or comments.
     for (let parent = root.parentNode; parent; parent = parent.parentNode) {
-      observer.observe(parent, { childList: true });
+      // The guest player's popup controls visibility on an ancestor of its strip.
+      observer.observe(parent, player.zig
+        ? { childList: true, attributes: true, attributeFilter: zigControlAttributes }
+        : { childList: true });
     }
   }
 
   function significant(state, now) {
     if (!last) return true;
-    for (const key of ['playing', 'title', 'artist', 'album', 'artwork', 'duration', 'rate', 'canRandom', 'canNext']) {
+    for (const key of ['playing', 'title', 'artist', 'album', 'artwork', 'duration', 'rate', 'canPrevious', 'canRandom', 'canNext']) {
       if (state[key] !== last[key]) return true;
     }
     const elapsed = last.playing ? (now - last.observedAt) / 1000 * last.rate : 0;
@@ -130,7 +136,7 @@
     scheduled = false;
     if (suspended) return;
     const now = Date.now();
-    const state = PixelClockPlayer.read(bridge, now);
+    const state = player.read(bridge, now);
     watchControls(state?.playing === true);
     if (state?.pending) {
       // A pause often arrives just after a buffering/empty signal. Give the
@@ -138,7 +144,7 @@
       if (last && (port || retry !== null) && settling === null) {
         settling = setTimeout(() => {
           settling = null;
-          if (PixelClockPlayer.read(bridge, Date.now())?.pending) disconnect();
+          if (player.read(bridge, Date.now())?.pending) disconnect();
           else schedule();
         }, 750);
       }
@@ -204,13 +210,19 @@
     schedule();
   }
 
-  if (PixelClockPlayer.zig) window.addEventListener('message', event => {
-    if (PixelClockPlayer.observeEmbed(event)) schedule();
+  if (player.zig) window.addEventListener('message', event => {
+    if (player.observeEmbed(event)) schedule();
   });
   window.addEventListener('pagehide', suspend);
   window.addEventListener('pageshow', resume);
   window.addEventListener('popstate', schedule);
   document.addEventListener('freeze', suspend);
   document.addEventListener('resume', resume);
+  runtime.onMessage.addListener((message, sender, respond) => {
+    if (message?.type === 'pixel-clock-ready' && sender.id === runtime.id) {
+      respond({ version: runtime.getManifest().version });
+    }
+  });
+  globalThis[installed] = runtime;
   resume();
 })();

@@ -10,9 +10,11 @@ function setup() {
   const window = new EventTarget();
   const ports = [];
   const commands = [];
+  const listeners = [];
   let clock = 1000;
   const state = { title: 'Song', artist: '', album: '', artwork: '', playing: false, position: 12, duration: 100, rate: 1 };
-  const runtime = { id: 'test', connect({ name }) {
+  const runtime = { id: 'test', getManifest: () => ({ version: '1.2.2' }),
+    onMessage: { addListener(listener) { listeners.push(listener); } }, connect({ name }) {
     const port = { name, sent: [], onMessage: { addListener(fn) { port.command = fn; } },
       onDisconnect: { addListener(fn) { port.closed = fn; } }, postMessage(message) { port.sent.push({ ...message }); },
       disconnect() { port.disconnected = true; port.closed(); } };
@@ -24,11 +26,26 @@ function setup() {
     CustomEvent, Event, URL, setTimeout, clearTimeout, queueMicrotask, MutationObserver: class { observe() {} disconnect() {} },
     PixelClockPlayer: { playerRoot: '#player', read: () => ({ ...state }), control: (...args) => commands.push(args) }
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../browser/shared/content.js'), 'utf8'), globals);
+  const source = fs.readFileSync(path.join(__dirname, '../../browser/shared/content.js'), 'utf8');
+  const inject = () => vm.runInNewContext(source, globals);
+  inject();
   const settle = () => new Promise(resolve => setImmediate(resolve));
   async function signal(type, target = document) { target.dispatchEvent(new Event(type)); await settle(); }
-  return { state, ports, document, window, commands, signal, settle, time(value) { clock = value; } };
+  return { state, ports, document, window, commands, signal, settle, inject, listeners, time(value) { clock = value; } };
 }
+
+test('reattaching the observer keeps one ready listener and one route for the playing document', async () => {
+  const p = setup();
+  p.state.playing = true;
+  await p.signal('playing');
+  p.inject();
+  await p.settle();
+  assert.equal(p.listeners.length, 1);
+  let version;
+  p.listeners[0]({ type: 'pixel-clock-ready' }, { id: 'test' }, reply => { version = reply.version; });
+  assert.equal(version, '1.2.2');
+  assert.equal(p.ports.length, 1);
+});
 
 test('activation belongs to play/resume; redundant metadata, drift-free progress, pause, and BFCache restore preserve it', async () => {
   const p = setup();
@@ -71,7 +88,7 @@ test('a paused document can reconnect to a restarted extension worker', async ()
   assert.equal(p.ports[1].sent[0].activatedAt, 1000);
 });
 
-test('racing toggle and paused zig controls do nothing and the command never selects a different player', async () => {
+test('commands require the displayed playback state and document for both playing and paused players', async () => {
   const p = setup();
   p.state.playing = true;
   await p.signal('playing');
@@ -84,7 +101,16 @@ test('racing toggle and paused zig controls do nothing and the command never sel
   port.command({ ...command, id: 'different-document', expectedPlaying: false });
   assert.equal(p.commands.length, 0);
   port.command({ ...command, expectedPlaying: false });
-  assert.deepEqual(p.commands, [['toggle',false]]);
+  for (const action of ['previous', 'random', 'next']) {
+    port.command({ ...command, action, expectedPlaying: false });
+    port.command({ ...command, action, expectedPlaying: true });
+    port.command({ ...command, action, expectedPlaying: undefined });
+    port.command({ ...command, action, id: 'different-document', expectedPlaying: false });
+  }
+  assert.deepEqual(p.commands, [['toggle',false], ['previous',false], ['random',false], ['next',false]]);
+  p.state.playing = true;
+  port.command({ ...command, action: 'previous', expectedPlaying: false });
+  assert.equal(p.commands.length, 4);
 });
 
 test('buffering followed by a pause retains the original activation and document', async () => {
@@ -134,4 +160,17 @@ test('prolonged buffering releases the route and a later confirmed pause can res
   assert.equal(p.ports.length, 2);
   assert.equal(p.ports[1].name, original.name);
   assert.deepEqual([p.ports[1].sent[0].playing, p.ports[1].sent[0].activatedAt], [false, 1000]);
+});
+
+test('a change in Previous availability publishes a new paused snapshot', async () => {
+  const p = setup();
+  Object.assign(p.state, { playing: true, canPrevious: false });
+  await p.signal('playing');
+  const port = p.ports[0];
+  p.state.playing = false;
+  await p.signal('pause');
+  p.state.canPrevious = true;
+  await p.signal('visibilitychange');
+  assert.equal(port.sent.at(-1).canPrevious, true);
+  assert.equal(port.sent.at(-1).playing, false);
 });

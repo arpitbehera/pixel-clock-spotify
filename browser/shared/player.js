@@ -1,4 +1,5 @@
-const PixelClockPlayer = (() => {
+// Keep the adapter for the lifetime of this isolated document, including late attachment.
+globalThis.PixelClockPlayer ??= (() => {
   const host = location.hostname;
   const zig = host === 'zig-zag.fm' || host === 'www.zig-zag.fm';
   const soundCloud = host.endsWith('soundcloud.com');
@@ -11,7 +12,8 @@ const PixelClockPlayer = (() => {
     : soundCloud ? 'button.playControls__play'
     : spotify ? 'button[data-testid="control-button-playpause"]'
     : ytMusic ? 'ytmusic-player-bar #play-pause-button' : '#movie_player .ytp-play-button';
-  const playerRoot = zig ? '[data-testid="bottom-bar-action-row"], [data-testid="unauth-player-strip"]'
+  const playerRoot = zig ? '[data-testid="bottom-bar-action-row"], [data-testid="mobile-controls"], ' +
+    '[data-testid="unauth-player-strip"], [data-testid="guest-player-popup"]'
     : soundCloud ? '.playControls' : spotify ? '[data-testid="now-playing-bar"]'
     : ytMusic ? 'ytmusic-player-bar' : '#movie_player';
 
@@ -107,15 +109,25 @@ const PixelClockPlayer = (() => {
     return value.split(':').reduce((seconds, part) => seconds * 60 + Number(part), 0);
   }
 
+  const zigButtons = {
+    previous: '[data-testid="bottom-bar-action-row"] [data-testid="previous-button-wrapper"] > button[aria-label="Previous"], ' +
+      '[data-testid="mobile-controls"] button[data-testid="mobile-previous-button"]',
+    random: '[data-testid="bottom-bar-action-row"] button[data-testid="explore-button"]',
+    next: '[data-testid="bottom-bar-action-row"] button[data-testid="next-button"], ' +
+      ':is([data-testid="unauth-player-strip"], [data-testid="guest-player-popup"]) button[data-testid="guest-page-next-button"], ' +
+      '[data-testid="mobile-controls"] button[data-testid="mobile-next-button"]'
+  };
+
   function zigButton(action) {
-    const selector = action === 'random' ? 'button[data-testid="explore-button"]'
-      : 'button[data-testid="next-button"], button[data-testid="guest-page-next-button"]';
-    const button = find(selector);
-    if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return null;
-    // Tutorial steps and boat parties can leave the actual button in a hidden slot.
-    return button.closest('[inert], [hidden], [aria-hidden="true"], [data-testid$="-button-slot"].pointer-events-none') ? null : button;
+    for (const button of document.querySelectorAll(zigButtons[action])) {
+      // Hidden tutorial slots, passenger controls and the parked guest player stay mounted.
+      if (button.disabled || button.closest('[inert], [hidden], [aria-disabled="true"], [aria-hidden="true"], [data-testid$="-button-slot"].pointer-events-none')) continue;
+      if (button.checkVisibility({ checkVisibilityCSS: true }) && getComputedStyle(button).pointerEvents !== 'none') return button;
+    }
+    return null;
   }
 
+  const zigFrameSelector = '[data-testid="youtube-embed"] iframe#youtube-player';
   let embed = null;
   let embedState = null;
   function observeEmbed(event) {
@@ -123,7 +135,7 @@ const PixelClockPlayer = (() => {
     // API subscription delivers the exact YouTube state to the top document.
     if (!zig || event.origin !== 'https://www.youtube.com' || typeof event.data !== 'string' ||
         !event.data.includes('"onStateChange"')) return false;
-    const frame = find('[data-testid="youtube-embed"] iframe#youtube-player');
+    const frame = find(zigFrameSelector);
     if (!frame || event.source !== frame.contentWindow) return false;
     let message;
     try { message = JSON.parse(event.data); } catch { return false; }
@@ -197,7 +209,7 @@ const PixelClockPlayer = (() => {
     return {
       title, artist: clean(metadata?.artist) || fallback.artist || '', album: clean(metadata?.album),
       artwork: coverArt(metadata?.artwork, fallback.artwork),
-      ...(zig ? { canRandom: !!zigButton('random'), canNext: !!zigButton('next') } : {}),
+      ...(zig ? { canPrevious: !!zigButton('previous'), canRandom: !!zigButton('random'), canNext: !!zigButton('next') } : {}),
       playing: Boolean(playing), position: Number.isFinite(position) ? Math.max(0, position) : 0,
       duration: Number.isFinite(duration) ? Math.max(0, duration) : 0,
       rate: Number.isFinite(rate) ? Math.max(0, rate) : 1
@@ -205,9 +217,8 @@ const PixelClockPlayer = (() => {
   }
 
   function control(action, playing) {
-    if (action === 'random' || action === 'next') {
-      if (!zig || !playing) return;
-      zigButton(action)?.click();
+    if (Object.hasOwn(zigButtons, action)) {
+      if (zig) zigButton(action)?.click();
       return;
     }
     if (action !== 'toggle') return;
@@ -215,6 +226,19 @@ const PixelClockPlayer = (() => {
     if (button) {
       if (!button.disabled && button.getAttribute('aria-disabled') !== 'true') button.click();
       return;
+    }
+    if (zig) {
+      const frame = find(zigFrameSelector);
+      if (frame?.closest('[data-testid="unauth-player-strip"], [data-testid="guest-player-popup"]')) {
+        if ((embed && embed !== frame) || !frame.src.startsWith('https://www.youtube.com/embed/')) return;
+        // Request the site's captured action first. Older page bridges ignore this event.
+        const request = new CustomEvent('pixelclock-guest-transport', { detail: playing ? 'pause' : 'play', cancelable: true });
+        if (document.dispatchEvent(request)) {
+          const func = playing ? 'pauseVideo' : 'playVideo';
+          frame.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), 'https://www.youtube.com');
+        }
+        return;
+      }
     }
     const media = activeMedia();
     if (media) {

@@ -70,17 +70,38 @@ public sealed class BrowserSessionsTests
         _sessions.Receive("c", State("www.zig-zag.fm", Now), Now);
         var target = _sessions.BestForDisplay()!.Candidate.Target;
         using var command = JsonDocument.Parse(_sessions.Command(target, MediaAction.Next)!);
+        Assert.Null(_sessions.Command(target, MediaAction.Previous));
         Assert.Equal("next", command.RootElement.GetProperty("action").GetString());
         Assert.Equal(target.Id, command.RootElement.GetProperty("id").GetString());
         Assert.Null(_sessions.Command(target with { Connection = "other" }, MediaAction.Next));
 
-        _sessions.Receive("c", State("www.zig-zag.fm", Now, false), Now + 1000);
+        // A 1.1 extension advertised these buttons while paused, but could only invoke them while playing.
+        _sessions.Receive("c", """{"type":"state","id":"tab","host":"www.zig-zag.fm","playing":false,"canRandom":true,"canNext":true}""", Now + 1000);
         Assert.Null(_sessions.Command(target, MediaAction.Toggle));
         Assert.Null(_sessions.Command(target, MediaAction.Next));
         using var resume = JsonDocument.Parse(_sessions.Command(target, MediaAction.Resume)!);
         Assert.False(resume.RootElement.GetProperty("expectedPlaying").GetBoolean());
         _sessions.Disconnect("c");
         Assert.Null(_sessions.Command(target, MediaAction.Resume));
+    }
+
+    [Fact]
+    public void NavigationOnAPausedMapFollowsItsAdvertisedButtons()
+    {
+        _sessions.Receive("chrome", State("www.zig-zag.fm", Now), Now);
+        var target = _sessions.BestForDisplay()!.Candidate.Target;
+        _sessions.Receive("chrome", """{"type":"state","id":"tab","host":"www.zig-zag.fm","playing":false,"canPrevious":true,"canRandom":false,"canNext":true}""", Now);
+
+        var display = _sessions.BestForDisplay(target)!.Snapshot(Now, null);
+        Assert.True(display.CanPrevious);
+        Assert.Null(_sessions.Command(target, MediaAction.Previous, MediaPlaybackKind.Playing));
+        using var previous = JsonDocument.Parse(_sessions.Command(target, MediaAction.Previous, display.PlaybackKind)!);
+        Assert.Equal("previous", previous.RootElement.GetProperty("action").GetString());
+        Assert.False(previous.RootElement.GetProperty("expectedPlaying").GetBoolean());
+        using var next = JsonDocument.Parse(_sessions.Command(target, MediaAction.Next)!);
+        Assert.False(next.RootElement.GetProperty("expectedPlaying").GetBoolean());
+        Assert.Equal(target.Id, next.RootElement.GetProperty("id").GetString());
+        Assert.Null(_sessions.Command(target, MediaAction.Random));
     }
 
     [Fact]

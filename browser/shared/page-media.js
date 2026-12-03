@@ -2,6 +2,9 @@
 // isolated-world navigator. Observe the site's own writes at document start.
 // Only playback data crosses this DOM boundary; native messaging lives elsewhere.
 (() => {
+  // Both document_start and recovery of an open player can reach this page.
+  const installed = Symbol.for('org.pixelclock.media.pageBridge');
+  if (globalThis[installed]) return;
   const session = navigator.mediaSession;
   const handlers = new Map();
   let timeline = null;
@@ -90,13 +93,19 @@
   }
 
   document.addEventListener('pixelclock-media-query', publish);
-  document.addEventListener('pixelclock-media-transport', event => {
+  function transport(event) {
     const action = event.detail;
     if (action !== 'play' && action !== 'pause') return;
-    if (handlers.has(action)) handlers.get(action)({ action });
-    else if (detached && !detached.isConnected) {
+    if (handlers.has(action)) {
+      event.preventDefault(); // A cancelable guest request was handled by the site's own action.
+      handlers.get(action)({ action });
+    } else if (detached && !detached.isConnected) {
       if (action === 'pause') detached.pause();
       else detached.play().catch(() => {});
     }
-  });
+  }
+  document.addEventListener('pixelclock-media-transport', transport);
+  if (['zig-zag.fm', 'www.zig-zag.fm'].includes(location.hostname))
+    document.addEventListener('pixelclock-guest-transport', transport);
+  globalThis[installed] = true;
 })();

@@ -12,16 +12,30 @@ function page(hostname) {
     document: {
       title: 'Page title',
       querySelector: selector => elements.get(selector) ?? null,
-      querySelectorAll: () => media
+      querySelectorAll: selector => ['audio, video', 'video.html5-main-video'].includes(selector)
+        ? media : selector.split(', ').flatMap(match => elements.get(match) ?? [])
     },
     navigator: { mediaSession: { metadata, playbackState: 'none' } },
     location: { hostname, href: 'https://' + hostname + '/' },
-    Date, URL, CustomEvent: class {}, dispatchEvent() {},
+    getComputedStyle: () => ({ pointerEvents: 'auto' }), Date, URL, CustomEvent: class {}, dispatchEvent() {},
   });
   const script = readFileSync(path.join(__dirname, '../../browser/shared/player.js'), 'utf8');
-  const player = vm.runInContext(script + '\nPixelClockPlayer', context);
-  return { media, player, elements, location: context.location, session: context.navigator.mediaSession };
+  const inject = () => vm.runInContext(script + '\nPixelClockPlayer', context);
+  return { media, player: inject(), inject, elements, location: context.location, session: context.navigator.mediaSession };
 }
+
+test('a second injection reuses the document player and the page media hooks', () => {
+  const p = page('www.zig-zag.fm');
+  assert.equal(p.inject(), p.player);
+
+  const session = { setPositionState() {}, setActionHandler() {} };
+  const context = vm.createContext({ navigator: { mediaSession: session }, location: p.location, document: new EventTarget() });
+  const bridge = readFileSync(path.join(__dirname, '../../browser/shared/page-media.js'), 'utf8');
+  vm.runInContext(bridge, context);
+  const first = session.setPositionState;
+  vm.runInContext(bridge, context);
+  assert.equal(session.setPositionState, first);
+});
 
 test('zig~zag uses the site timeline instead of its looping one-second audio anchor', () => {
   const { player, media, session } = page('www.zig-zag.fm');
@@ -72,8 +86,8 @@ test('zig~zag advertises and clicks the exact enabled site buttons, including si
   const { player, session, elements } = page('zig-zag.fm');
   session.playbackState = 'playing';
   let clicks = 0;
-  const button = { disabled: false, getAttribute: () => null, closest: () => null, click: () => clicks++ };
-  elements.set('button[data-testid="explore-button"]', button);
+  const button = { disabled: false, closest: () => null, checkVisibility: () => true, click: () => clicks++ };
+  elements.set('[data-testid="bottom-bar-action-row"] button[data-testid="explore-button"]', button);
   let current = player.read({}, 2000);
   assert.deepEqual([current.canRandom, current.canNext], [true, false]);
   player.control('random', true);

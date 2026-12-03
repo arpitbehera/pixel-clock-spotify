@@ -182,11 +182,14 @@ public sealed class MainViewModelTests
     {
         var state = State(playbackKind: MediaPlaybackKind.Playing) with
             { Target = new MediaTarget("chrome", "guest", MediaPlatform.ZigZag), CanRandom = false, CanNext = true };
-        var service = new FakeMediaSessionService(state, state with { PlaybackKind = MediaPlaybackKind.Paused }) { ToggleResult = true };
+        var service = new FakeMediaSessionService(state, state with
+            { PlaybackKind = MediaPlaybackKind.Paused, CanPrevious = true, CanNext = false }) { ToggleResult = true };
         var vm = new MainViewModel(service, ["Spotify"]);
         await vm.RefreshMediaAsync(default);
         Assert.True(vm.ShowZigZagControls);
         Assert.False(vm.CanExplore);
+        Assert.False(vm.CanPrevious);
+        Assert.False(await vm.ControlAsync(MediaAction.Previous, default));
         Assert.True(vm.CanNext);
         Assert.False(await vm.ControlAsync(MediaAction.Random, default));
         Assert.True(await vm.ControlAsync(MediaAction.Next, default));
@@ -196,6 +199,10 @@ public sealed class MainViewModelTests
         Assert.False(vm.CanExplore);
         Assert.False(vm.CanNext);
         Assert.False(await vm.ControlAsync(MediaAction.Next, default));
+        Assert.True(vm.CanPrevious);
+        Assert.True(await vm.ControlAsync(MediaAction.Previous, default));
+        Assert.Equal(MediaAction.Previous, service.LastAction);
+        Assert.Equal(state.Target, service.LastTarget);
     }
 
     [Fact]

@@ -8,6 +8,7 @@
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0-windows10.0.22621.0'">
     <OutputType>WinExe</OutputType>
+    <StartupObject>TerminalClockSpotify.DesktopStartup</StartupObject>
     <UseWPF>true</UseWPF>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -17,10 +18,12 @@
     <Content Include="appsettings.default.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Fonts\*-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\Fonts\*.ttf" />
+    <Resource Include="Assets\Icons\*.png" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
     <Compile Remove="App.xaml.cs" />
+    <Compile Remove="DesktopStartup.cs" />
     <Compile Remove="MainWindow.xaml.cs" />
     <Compile Remove="Controls/MarqueeText.cs" />
     <Compile Remove="Art/AlbumArtBitmapAdapter.cs" />
